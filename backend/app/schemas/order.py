@@ -133,6 +133,8 @@ class OrderResponse(BaseModel):
     cancelled_at: datetime | None = None
     cancellation_reason: str | None = None
     items: list[OrderItemResponse] = Field(default_factory=list)
+    # Set on the returned ORM instance by order_service for create/replay responses.
+    is_replayed: bool = False
     created_at: datetime
     updated_at: datetime
 

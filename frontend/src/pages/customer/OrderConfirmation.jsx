@@ -16,6 +16,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { orderService } from '../../services/orderService.js';
+import { formatOrderItemAmounts } from '../../utils/orderItemAmounts.js';
 
 export default function OrderConfirmation() {
   const { orderId } = useParams();
@@ -164,22 +165,25 @@ export default function OrderConfirmation() {
             </h4>
 
             {order.items && order.items.length > 0 ? (
-              order.items.map((item) => (
-                <div key={item.id} className="confirmation-item-row">
-                  <div>
-                    <div style={{ fontWeight: 600, color: 'var(--color-text-main)' }}>
-                      {item.item_name_snapshot} &times; {item.quantity}
+              order.items.map((item) => {
+                const amounts = formatOrderItemAmounts(item);
+                return (
+                  <div key={item.id} className="confirmation-item-row">
+                    <div>
+                      <div style={{ fontWeight: 600, color: 'var(--color-text-main)' }}>
+                        {item.item_name_snapshot} &times; {item.quantity}
+                      </div>
+                      <div className="text-xs text-muted">
+                        ₹{amounts.unitPrice} each
+                        {item.notes && <span> &bull; Note: &ldquo;{item.notes}&rdquo;</span>}
+                      </div>
                     </div>
-                    <div className="text-xs text-muted">
-                      ₹{parseFloat(item.unit_price_snapshot).toFixed(2)} each
-                      {item.notes && <span> &bull; Note: &ldquo;{item.notes}&rdquo;</span>}
+                    <div style={{ fontWeight: 700, color: 'var(--color-text-main)' }}>
+                      ₹{amounts.subtotal}
                     </div>
                   </div>
-                  <div style={{ fontWeight: 700, color: 'var(--color-text-main)' }}>
-                    ₹{parseFloat(item.subtotal_price_snapshot).toFixed(2)}
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <p className="text-muted text-sm">No item line snapshots recorded.</p>
             )}

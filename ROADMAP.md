@@ -2,7 +2,7 @@
 
 ## Evidence policy
 
-Historical handover claims, source observations, and current verification are tracked separately. The supplied 44-suite/1,144-check and 45-suite/1,196-check historical reports have no recovered logs and remain unverified. A new current 45-suite/1,196-check result is documented in PROGRESS.md.
+Historical handover claims, source observations, and current verification are tracked separately. The supplied 44-suite/1,144-check and 45-suite/1,196-check historical reports have no recovered logs and remain unverified. The current remediation run is documented in PROGRESS.md; it passed 46 suites and 1,202 checks.
 
 ## Reconstructed roadmap
 
@@ -14,14 +14,11 @@ Historical handover claims, source observations, and current verification are tr
 
 ## Current checkpoint (2026-11-30)
 
-Local Git baseline created, 45/45 default regression suites passed on an isolated PostgreSQL DB, and the production frontend build passed. Customer browser acceptance exercised browse-to-order and protected-route/logout flows, but showed `NaN` in confirmation item price/line total. Browser Gate 11 remains partial. Redis multi-process Gate 16 remains blocked because Redis/Docker are unavailable. No application source changed. See PROGRESS.md, VERIFICATION_GATES.md, and PRE_MILESTONE_10_REPORT.md.
-
+The approved pre-M10 remediation fixed order-confirmation item field mapping, added frontend regression checks, exposed idempotent replay metadata in the response schema, and reconciled relevant order API contracts. Final default regression passed 46/46 suites (1,202 checks); production build passed. Gate 11 remains partial because post-fix browser verification could not run. Gate 16 remains blocked because an isolated Redis listener was not available; its former unconditional-PASS placeholder was replaced with a guarded real integration harness. No Milestone 10 feature work has started. See PROGRESS.md, VERIFICATION_GATES.md, and PRE_MILESTONE_10_REPORT.md.
 ## Outstanding pre-Milestone 10 work
 
-1. Obtain approval for a narrowly scoped confirmation display remediation, then rerun relevant tests and browser acceptance.
-2. Complete staff/admin browser flows and the remaining Gate 11 checks where supported.
-3. Provide isolated Redis and at least two API workers for Gate 16; keep blocked until verified.
-4. Reconcile all API contract entries and callers.
-5. Define and verify menu price/availability race behavior, rate limits, WebSocket revocation expectations, and production CORS/Redis policy.
-
+1. Retest customer order confirmation in an interactive browser and complete staff/admin, responsive, session expiry, console and live reconnect checks.
+2. Start a dedicated persistence-disabled loopback Redis listener on a non-default port and run the guarded two-worker suite; verify revocation/reconnect/failure behavior.
+3. Complete the broader API contract audit.
+4. Define and verify menu price/availability race behavior, rate limits, WebSocket revocation expectations, and production CORS/Redis policy.
 Historical Gate 11 and Gate 16 claims are retained as unverified history. The current register status is evidence-backed per VERIFICATION_GATES.md.

@@ -59,6 +59,7 @@ STAGE9_10_7_SUITES = [
 
 FRONTEND_SUITES = [
     ("frontend/test_pagination_utils.mjs", "node"),
+    ("frontend/test_order_item_amounts.mjs", "node"),
 ]
 
 INFRASTRUCTURE_OPTIONAL_SUITES = [

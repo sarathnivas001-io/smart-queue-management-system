@@ -155,31 +155,45 @@ This document establishes the authoritative, source-verified API contracts, data
 ### Customer Orders
 - `POST /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders`
   - Allowed: Any active authenticated user.
-  - Headers: `Idempotency-Key: <uuid>` (or `X-Idempotency-Key`).
+  - Header: required `Idempotency-Key` (trimmed, 1–100 characters). The current router does not accept `X-Idempotency-Key` as an alias.
   - Body: `{ items: [{ menu_item_id: int, quantity: int, notes?: str }], special_instructions?: str }`.
   - Transactional Semantics: Validates canteen, counter, session, availability, and category; snapshots item names and prices; calculates authoritative total; allocates sequential daily token.
-  - Idempotent Replay: Retrying with identical key and payload returns existing committed order (`is_replayed=True`, HTTP 200).
+  - Response: `OrderResponse` (HTTP 201 for creation, HTTP 200 for an idempotent replay). `is_replayed` is false for new orders and true for replayed orders.
+  - Idempotent Replay: Retrying with identical key and payload returns the existing committed order without allocating a second token. Reuse with conflicting payload/user returns HTTP 409.
 - `GET /api/v1/orders/{order_id}`
-  - Customer can only view own orders. Staff can view orders for their assigned counter.
+  - Response: `OrderResponse`. Customer access is limited to own orders; `SUPER_ADMIN` may view any order; staff uses the nested session route for assigned counter scope.
 - `GET /api/v1/orders/me`
-  - Returns calling customer's order history.
+  - Customer order history, newest first. Query: `page` (default 1, >=1), `size` (default 20, 1–100), optional `status`. Response: `{ items: OrderResponse[], total, page, size, pages }`.
 - `POST /api/v1/orders/{order_id}/cancel`
-  - Customer can cancel own order if still `PENDING`.
+  - Customer can cancel own order while `PENDING` or `PLACED`; optional body `{ cancellation_reason?: string }`. Returns updated `OrderResponse`; unavailable transitions return HTTP 409.
+- `GET /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders`
+  - Assigned staff, canteen managers, and super admins; query `page`, `size`, optional `status`. Returns `{ items: OrderResponse[], total, page, size, pages }`, oldest first.
+- `GET /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders/{order_id}`
+  - Staff-scoped order detail. Returns `OrderResponse`.
 - `PATCH /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders/{order_id}/status`
   - Allowed: Assigned `MANAGER` or `OPERATOR`.
-  - Body: `{ status: "IN_PREPARATION" | "READY_FOR_PICKUP" | "COMPLETED" | "CANCELLED" }`.
+  - Body: `{ status: "IN_PREPARATION" | "READY_FOR_PICKUP" | "COMPLETED" | "CANCELLED", cancellation_reason?: string }`.
+  - Returns the updated `OrderResponse`; invalid lifecycle transition returns HTTP 409.
+
+#### Order response fields (source of truth: `backend/app/schemas/order.py`)
+
+- `OrderResponse`: `id`, `user_id`, `order_number`, `session_id`, `token_number`, `status`, `total_amount`, `special_instructions`, `placed_at`, `ready_at`, `completed_at`, `cancelled_at`, `cancellation_reason`, `items`, `is_replayed`, `created_at`, `updated_at`.
+- Each `items[]` element is `OrderItemResponse`: `id`, `order_id`, `menu_item_id`, `item_name_snapshot`, `unit_price`, `quantity`, `subtotal`, `notes`, `created_at`, `updated_at`.
+- Monetary values are Decimal values serialized as JSON decimal strings. The display layer must use `unit_price` and `subtotal`; `unit_price_snapshot` and `subtotal_price_snapshot` are not API response fields.
 
 ---
 
 ## 6. Frontend Route Hierarchy
 
 - **Customer Routes**:
-  - `/` -> Canteen Discovery
-  - `/canteens/:canteenId` -> Canteen Counters and Menu
-  - `/cart` -> Cart Review & Revalidation
+  - `/customer` -> Canteen Discovery
+  - `/customer/canteens/:canteenId` -> Canteen Counters
+  - `/customer/canteens/:canteenId/counters/:counterId/menu` -> Counter Menu
+  - `/customer/canteens/:canteenId/counters/:counterId/menu/items/:itemId` -> Menu Item Detail
+  - `/customer/cart` -> Cart Review & Revalidation
   - `/customer/orders/:orderId/confirmation` -> Order Confirmation
-  - `/orders/:orderId` -> Live Order Tracking
-  - `/orders` -> Order History
+  - `/customer/orders/:orderId` -> Live Order Tracking
+  - `/customer/orders` -> Order History
 - **Staff Routes**:
   - `/staff/queue` -> Live Counter Queue & Order Fulfillment
   - `/staff/history` -> Past Sessions / Orders

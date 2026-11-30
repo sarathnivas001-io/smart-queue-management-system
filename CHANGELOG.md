@@ -2,6 +2,14 @@
 
 This records verified workspace changes and checks, not reconstructed commits.
 
+## 2026-11-30 - Approved pre-Milestone 10 remediation
+
+- Fixed order confirmation unit/line amounts to read `unit_price` and `subtotal`; added five frontend regression assertions and included them in the standard suite.
+- Added serialized `is_replayed` response metadata and schema regression checks; reconciled order API paths, fields, statuses and idempotency headers.
+- Replaced the Gate 16 false-positive stub with guarded two-worker WebSocket/Pub/Sub checks. It refuses a non-test DB, default Redis port, Redis DB 0, or non-loopback endpoint and does not drop schemas. Live checks remain blocked because no isolated Redis listener was available.
+- Final full regression: 46/46 suites, 1,202 checks passed, 0 failed. Production build passed (100 modules); 515.35 kB chunk warning remains.
+- Gate 11 post-fix browser verification was not completed because the browser-control host was unavailable. Readiness remains NOT READY; Milestone 10 has not started.
+
 ## 2026-11-30 — Pre-Milestone 10 verification closure
 
 - Initialized a local Git repository and established a reviewed baseline checkpoint. No remote was created. Secrets, local environment files, virtual environments, dependencies, generated output, logs, and local DB artifacts are excluded by ignore rules.

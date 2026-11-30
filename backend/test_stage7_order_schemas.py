@@ -260,6 +260,9 @@ def run_stage7_order_schemas_tests():
     assert order_resp.items[1].item_name_snapshot == "Iced Latte"
     assert order_resp.items[1].notes is None
     assert order_resp.created_at == now
+    assert order_resp.items[0].unit_price == Decimal("15.00")
+    assert order_resp.items[0].subtotal == Decimal("30.00")
+    assert order_resp.is_replayed is False
 
     # Also verify PaginatedResponse / OrderListResponse
     paginated = OrderListResponse.create(items=[order_resp], total=1, page=1, size=20)
@@ -270,7 +273,15 @@ def run_stage7_order_schemas_tests():
     print("[PASS] Test 11: Order response and paginated response correctly validate ORM-style data.")
 
     # --------------------------------------------------------------------------
-    # Test 12: Existing OrderStatus values are accepted
+    # Test 12: Replay metadata is preserved by the public response schema
+    # --------------------------------------------------------------------------
+    orm_data.is_replayed = True
+    replay_resp = OrderResponse.model_validate(orm_data)
+    assert replay_resp.is_replayed is True
+    print("[PASS] Test 12: Order replay metadata is included in OrderResponse.")
+
+    # --------------------------------------------------------------------------
+    # Test 13: Existing OrderStatus values are accepted
     # --------------------------------------------------------------------------
     valid_statuses = [
         OrderStatus.PENDING,
@@ -292,10 +303,10 @@ def run_stage7_order_schemas_tests():
         assert False, "Invalid OrderStatus should have raised ValidationError"
     except ValidationError:
         pass
-    print("[PASS] Test 12: Existing OrderStatus values accepted; invalid status rejected.")
+    print("[PASS] Test 13: Existing OrderStatus values accepted; invalid status rejected.")
 
     print("\n" + "=" * 70)
-    print("ALL 12 STAGE 7.1 ORDER SCHEMA & VALIDATION TESTS PASSED WITH ZERO FAILURES!")
+    print("ALL 13 STAGE 7.1 ORDER SCHEMA & VALIDATION TESTS PASSED WITH ZERO FAILURES!")
     print("=" * 70)
 
 

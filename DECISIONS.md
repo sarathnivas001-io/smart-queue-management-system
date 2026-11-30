@@ -30,19 +30,19 @@ This register separates existing constraints from proposals that still need user
 
 ## Proposals requiring approval
 
-1. The documented auth path was corrected to /api/v1/auth/login to match the existing backend route and frontend client. Full endpoint-by-endpoint contract reconciliation remains open.
+1. The documented auth path is /api/v1/auth/login, matching the existing backend route and frontend client. Relevant order contracts have also been reconciled; full endpoint-by-endpoint reconciliation remains open.
 2. Define behavior when menu price/availability changes during order submission, then add a targeted isolated race test. No serialization policy is assumed.
 3. Define rate-limit requirements and whether enforcement belongs in app or approved upstream gateway.
 4. Define expected WebSocket revocation behavior/window for account or assignment changes.
 5. Confirm production CORS origins and Redis single-use/fail-closed policy.
 6. Clarify whether existing Super Admin shell is accepted scaffolding or an unplanned artifact; do not remove or expand it without approval.
-7. Remediate the confirmed order-confirmation amount display defect in a separately approved stage. Browser result: line price values were `NaN`; frontend reads `unit_price_snapshot`/`subtotal_price_snapshot`, while backend `OrderItemResponse` returns `unit_price`/`subtotal`. Candidate file: `frontend/src/pages/customer/OrderConfirmation.jsx`. No source edit was made as part of the verification pass.
+7. No additional product decision is needed for the confirmed order-confirmation amount field mismatch; the approved remediation now uses `unit_price` and `subtotal`. Interactive post-fix browser confirmation is still pending.
 
 ## Verification decisions for the current checkpoint
 
-- Current full standard regression is recorded at 45/45 suites, 1,196 passed checks, 0 failures, exit 0 on the isolated test DB. Historical reports with the same or different totals remain unverified.
-- Browser Gate 11 is PARTIAL because only the customer journey and route guard/logout were exercised; the visible `NaN` defect also needs an approved fix and retest.
-- Live Redis multi-process Gate 16 is BLOCKED by unavailable Redis/Docker. Mocks or single-process tests do not replace the gate.
+- Final full standard regression passed 46/46 suites, 1,202 checks, 0 failures, exit 0 on the isolated test DB. Historical reports with other totals remain unverified.
+- Browser Gate 11 is PARTIAL because only the pre-fix customer journey and route guard/logout were exercised. The approved `NaN` field-mapping fix is regression-covered; interactive post-fix confirmation remains pending.
+- Live Redis multi-process Gate 16 remains BLOCKED because the existing persistent loopback listener was not safe for test use and the dedicated non-default listener failed to start. The updated integration harness does not treat absence as PASS.
 - Readiness remains NOT READY while these and other mandatory verification items remain open.
 
 No new architectural decision is approved by this document.

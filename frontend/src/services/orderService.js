@@ -44,7 +44,7 @@ export function generateIdempotencyKey() {
  * @param {string} params.idempotencyKey - Required UUID / key (reused for identical retries)
  * @param {string} [params.token] - Bearer access token
  * @param {AbortSignal} [params.signal]
- * @returns {Promise<Object>} OrderResponse { id, order_number, token_number, total_amount, status, items, ... }
+ * @returns {Promise<Object>} OrderResponse; each item uses unit_price and subtotal decimal strings; is_replayed identifies idempotent replay.
  */
 export async function createOrder({
   canteenId,

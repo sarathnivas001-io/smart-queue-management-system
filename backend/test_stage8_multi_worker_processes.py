@@ -1,11 +1,13 @@
-﻿"""Real two-worker Redis Pub/Sub and WebSocket isolation verification.
+﻿"""Real two-worker Redis Pub/Sub and WebSocket acceptance check.
 
-This optional integration check must run against a dedicated `sqms_test_*` DB
-and a loopback Redis endpoint on a non-default test port. It never drops a DB
-schema or changes PostgreSQL data outside two uniquely named temporary users.
+Requires an explicitly isolated `sqms_test_*` PostgreSQL database and a
+loopback Redis endpoint on a dedicated non-default port and logical database.
+The suite creates uniquely named fixture records and removes only those
+records. It never drops schemas or touches other Redis clients/data.
 """
 
 import asyncio
+from decimal import Decimal
 import json
 import logging
 import os
@@ -20,15 +22,19 @@ from urllib.parse import urlparse
 
 import redis.asyncio as aioredis
 import websockets
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from websockets.exceptions import ConnectionClosedError, InvalidStatus
 
 from app.core.config import settings
-from app.core.security import create_access_token, get_password_hash_sync
-from app.models.enums import UserRole
-from app.models.user import User
+from app.core.security import create_access_token, create_websocket_ticket
+from app.models.canteen import Canteen, Counter
+from app.models.enums import SessionStatus, StaffRole, UserRole
+from app.models.menu import Category, MenuItem
+from app.models.order import Order, OrderItem
+from app.models.session import ServiceSession
+from app.models.user import CanteenStaff, User
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("stage8_multi_worker_verification")
@@ -46,11 +52,11 @@ def validate_isolated_targets(database_url: str, redis_url: str) -> tuple[str, i
     redis_db = int((redis_target.path or "/0").lstrip("/") or "0")
 
     if not db_name.startswith("sqms_test_"):
-        raise RuntimeError("Refusing multi-worker verification: DATABASE_URL must target a sqms_test_* database.")
+        raise RuntimeError("Refusing verification: DATABASE_URL must target a sqms_test_* database.")
     if redis_host not in {"127.0.0.1", "localhost", "::1"}:
-        raise RuntimeError("Refusing multi-worker verification: Redis must bind to loopback.")
+        raise RuntimeError("Refusing verification: Redis must bind to loopback.")
     if redis_port == 6379:
-        raise RuntimeError("Refusing the default Redis port; use a dedicated non-default test listener.")
+        raise RuntimeError("Refusing the default Redis port; use a dedicated non-default listener.")
     if redis_db == 0:
         raise RuntimeError("Refusing Redis database 0; use a dedicated logical test database.")
     return redis_host, redis_port, redis_db
@@ -60,6 +66,24 @@ def port_is_available(port: int, host: str = "127.0.0.1") -> bool:
     with socket.socket() as sock:
         sock.settimeout(0.5)
         return sock.connect_ex((host, port)) == 0
+
+
+def _request_json(url: str, method: str = "GET", headers: dict | None = None, body: dict | None = None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request_headers = dict(headers or {})
+    if body is not None:
+        request_headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=8.0) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        payload = exc.read().decode("utf-8", errors="replace")
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError:
+            payload = {"detail": payload}
+        return exc.code, payload
 
 
 def _get_json(url: str, timeout: float = 2.0) -> dict:
@@ -85,19 +109,22 @@ async def wait_for_workers(processes: list[subprocess.Popen], timeout_seconds: f
     raise TimeoutError("Both isolated Uvicorn workers did not become healthy in time.")
 
 
-async def issue_ticket(base_url: str, user: User) -> str:
+async def request_ticket(base_url: str, user: User) -> tuple[int, dict]:
     token = create_access_token(user.id)
+    return await asyncio.to_thread(
+        _request_json,
+        f"{base_url}/api/v1/ws/ticket",
+        "POST",
+        {"Authorization": f"Bearer {token}"},
+        None,
+    )
 
-    def request_ticket() -> str:
-        request = urllib.request.Request(
-            f"{base_url}/api/v1/ws/ticket",
-            headers={"Authorization": f"Bearer {token}"},
-            method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=5.0) as response:
-            return json.loads(response.read().decode("utf-8"))["ticket"]
 
-    return await asyncio.to_thread(request_ticket)
+async def issue_ticket(base_url: str, user: User) -> str:
+    status_code, response = await request_ticket(base_url, user)
+    if status_code != 200 or "ticket" not in response:
+        raise AssertionError(f"WebSocket ticket request failed with HTTP {status_code}: {response!r}")
+    return response["ticket"]
 
 
 async def connect_ws(base_url: str, ticket: str):
@@ -105,23 +132,83 @@ async def connect_ws(base_url: str, ticket: str):
     return await websockets.connect(ws_url, open_timeout=5.0, close_timeout=2.0)
 
 
-async def receive_event(ws, expected: dict) -> None:
-    payload = json.loads(await asyncio.wait_for(ws.recv(), timeout=5.0))
-    if payload != expected:
-        raise AssertionError(f"Unexpected WebSocket payload: {payload!r}")
+async def expect_ws_rejected(base_url: str, ticket: str, label: str) -> None:
+    try:
+        ws = await connect_ws(base_url, ticket)
+    except (InvalidStatus, ConnectionClosedError):
+        print(f"[PASS] {label} is rejected by the live worker.")
+        return
+    await ws.close()
+    raise AssertionError(f"{label} was accepted by the live worker.")
 
 
-async def assert_no_event(ws, timeout: float = 0.6) -> None:
+async def create_order(base_url: str, user: User, canteen_id: int, counter_id: int, session_id: int, menu_item_id: int, idem_key: str) -> dict:
+    url = f"{base_url}/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders"
+    status_code, response = await asyncio.to_thread(
+        _request_json,
+        url,
+        "POST",
+        {
+            "Authorization": f"Bearer {create_access_token(user.id)}",
+            "Idempotency-Key": idem_key,
+        },
+        {"items": [{"menu_item_id": menu_item_id, "quantity": 1}], "special_instructions": "Gate 16 isolated test"},
+    )
+    if status_code != 201:
+        raise AssertionError(f"Order mutation through {base_url} returned HTTP {status_code}: {response!r}")
+    return response
+
+
+async def receive_order_event(ws, expected_order: dict, audience: str) -> None:
+    message = json.loads(await asyncio.wait_for(ws.recv(), timeout=8.0))
+    if message.get("type") != "order.created" or not isinstance(message.get("data"), dict):
+        raise AssertionError(f"Unexpected {audience} event: {message!r}")
+    event_data = message["data"]
+    if event_data.get("order_id") != expected_order.get("id"):
+        raise AssertionError(f"{audience} received a different order event: {message!r}")
+    if event_data.get("total_amount") != str(expected_order.get("total_amount")):
+        raise AssertionError(f"{audience} received an incorrect order total: {message!r}")
+    if audience == "customer":
+        if set(event_data) - {"order_id", "order_number", "session_id", "token_number", "status", "total_amount", "placed_at"}:
+            raise AssertionError(f"Customer event contains staff-only order fields: {message!r}")
+    if audience == "staff":
+        if "counter_id" not in event_data or "canteen_id" not in event_data or "items" not in event_data:
+            raise AssertionError(f"Staff event is missing operational scope/data: {message!r}")
+        if "idempotency_key" in event_data or "request_fingerprint" in event_data:
+            raise AssertionError(f"Staff event exposed idempotency internals: {message!r}")
+
+
+async def assert_no_event(ws, label: str, timeout: float = 0.7) -> None:
     try:
         await asyncio.wait_for(ws.recv(), timeout=timeout)
     except asyncio.TimeoutError:
         return
-    raise AssertionError("An unrelated WebSocket user received a scoped event.")
+    raise AssertionError(f"Unexpected event was delivered to {label}.")
+
+
+async def relevant_subscribers(redis_client, redis_db: int) -> list[dict]:
+    clients = await redis_client.client_list(_type="PUBSUB")
+    return [
+        client for client in clients
+        if str(client.get("db")) == str(redis_db)
+        and int(client.get("sub", 0)) > 0
+        and str(client.get("cmd", "")).lower() in {"subscribe", "psubscribe", "ssubscribe"}
+    ]
+
+
+async def wait_for_subscribers(redis_client, redis_db: int, expected_count: int, timeout_seconds: float = 15.0) -> list[dict]:
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        subscribers = await relevant_subscribers(redis_client, redis_db)
+        if len(subscribers) == expected_count:
+            return subscribers
+        await asyncio.sleep(0.25)
+    raise TimeoutError(f"Redis Pub/Sub subscribers did not recover to {expected_count} connections.")
 
 
 async def run_multi_worker_verification() -> bool:
     print("=" * 70)
-    print("STAGE 8.5: REAL MULTI-WORKER REDIS / WEBSOCKET VERIFICATION")
+    print("STAGE 8.5: REAL MULTI-WORKER ORDER / REDIS / WEBSOCKET VERIFICATION")
     print("=" * 70)
 
     redis_url = os.environ.get("REDIS_URL", settings.REDIS_URL)
@@ -139,22 +226,36 @@ async def run_multi_worker_verification() -> bool:
     users: list[User] = []
     processes: list[subprocess.Popen] = []
     log_handles = []
+    redis_client = None
+    ids: dict[str, int] = {}
 
     try:
         async with session_factory() as db:
-            for suffix in ("primary", "unrelated"):
-                user = User(
-                    email=f"stage8-multi-{test_id}-{suffix}@acceptance.test",
-                    hashed_password=get_password_hash_sync(uuid.uuid4().hex),
-                    full_name=f"Stage 8 Multiworker {suffix}",
-                    role=UserRole.CUSTOMER,
-                    is_active=True,
-                )
-                db.add(user)
-                users.append(user)
+            primary = User(email=f"stage8-multi-{test_id}-primary@acceptance.test", hashed_password="not-used", full_name="Stage 8 Customer", role=UserRole.CUSTOMER, is_active=True)
+            unrelated = User(email=f"stage8-multi-{test_id}-unrelated@acceptance.test", hashed_password="not-used", full_name="Stage 8 Unrelated", role=UserRole.CUSTOMER, is_active=True)
+            staff = User(email=f"stage8-multi-{test_id}-staff@acceptance.test", hashed_password="not-used", full_name="Stage 8 Operator", role=UserRole.STAFF, is_active=True)
+            canteen = Canteen(name=f"Stage 8 {test_id[:10]}", code=f"G16-{test_id[:20]}", is_active=True)
+            db.add_all([primary, unrelated, staff, canteen])
+            await db.flush()
+            counter = Counter(canteen_id=canteen.id, counter_number=1, name="Gate 16 Counter", is_active=True)
+            category = Category(canteen_id=canteen.id, name="Gate 16 Category", is_active=True)
+            db.add_all([counter, category])
+            await db.flush()
+            item = MenuItem(canteen_id=canteen.id, counter_id=counter.id, category_id=category.id, name="Gate 16 Item", price=Decimal("2.50"), is_available=True)
+            session = ServiceSession(counter_id=counter.id, session_name="Gate 16 Active Session", status=SessionStatus.ACTIVE, last_token_number=0, current_serving_token=0)
+            assignment = CanteenStaff(user_id=staff.id, canteen_id=canteen.id, counter_id=counter.id, staff_role=StaffRole.OPERATOR, is_active=True)
+            db.add_all([item, session, assignment])
             await db.commit()
-            for user in users:
-                await db.refresh(user)
+            for obj in (primary, unrelated, staff, canteen, counter, category, item, session):
+                await db.refresh(obj)
+            users = [primary, unrelated, staff]
+            ids = {
+                "canteen": canteen.id,
+                "counter": counter.id,
+                "category": category.id,
+                "item": item.id,
+                "session": session.id,
+            }
 
         worker_env = os.environ.copy()
         worker_env.update({
@@ -174,61 +275,115 @@ async def run_multi_worker_verification() -> bool:
                 env=worker_env,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
+                cwd=os.path.dirname(os.path.abspath(__file__)),
             ))
 
         await wait_for_workers(processes)
         print("[PASS] Both isolated Uvicorn worker processes are healthy.")
+        redis_client = aioredis.from_url(redis_url, decode_responses=True)
+        await redis_client.ping()
+        await wait_for_subscribers(redis_client, redis_db, 2)
 
-        primary_ticket_1, primary_ticket_2, unrelated_ticket = await asyncio.gather(
-            issue_ticket(WORKER_URLS[0], users[0]),
-            issue_ticket(WORKER_URLS[1], users[0]),
-            issue_ticket(WORKER_URLS[1], users[1]),
-        )
-        async with connect_ws(WORKER_URLS[0], primary_ticket_1) as primary_ws_1, \
-                connect_ws(WORKER_URLS[1], primary_ticket_2) as primary_ws_2, \
-                connect_ws(WORKER_URLS[1], unrelated_ticket) as unrelated_ws:
-            ack1, ack2, ack3 = await asyncio.gather(primary_ws_1.recv(), primary_ws_2.recv(), unrelated_ws.recv())
-            expected_user_id = users[0].id
-            if json.loads(ack1).get("user_id") != expected_user_id or json.loads(ack2).get("user_id") != expected_user_id:
-                raise AssertionError("The primary user did not authenticate on both worker processes.")
-            if json.loads(ack3).get("user_id") != users[1].id:
-                raise AssertionError("The unrelated user did not authenticate on its worker process.")
-            print("[PASS] Authenticated WebSockets connect to distinct worker processes.")
+        primary_history = []
+        for index, (origin, receiver) in enumerate(((0, 1), (1, 0)), start=1):
+            primary_ticket = await issue_ticket(WORKER_URLS[receiver], users[0])
+            unrelated_ticket = await issue_ticket(WORKER_URLS[receiver], users[1])
+            staff_ticket = await issue_ticket(WORKER_URLS[receiver], users[2])
+            async with await connect_ws(WORKER_URLS[receiver], primary_ticket) as customer_ws, \
+                    await connect_ws(WORKER_URLS[receiver], unrelated_ticket) as unrelated_ws, \
+                    await connect_ws(WORKER_URLS[receiver], staff_ticket) as staff_ws:
+                acknowledgements = await asyncio.gather(customer_ws.recv(), unrelated_ws.recv(), staff_ws.recv())
+                expected_ids = [users[0].id, users[1].id, users[2].id]
+                if [json.loads(message).get("user_id") for message in acknowledgements] != expected_ids:
+                    raise AssertionError("WebSocket authentication returned unexpected user identities.")
 
-            expected_event = {"type": "dual.worker.test", "test_id": test_id}
-            envelope = {
-                "event_id": str(uuid.uuid4()),
-                "event_type": "dual.worker.test",
-                "recipient_user_ids": [expected_user_id],
-                "payload": expected_event,
-                "timestamp": time.time(),
-            }
-            redis_client = aioredis.from_url(redis_url, decode_responses=True)
-            try:
-                await redis_client.publish(channel, json.dumps(envelope))
-            finally:
-                await redis_client.aclose()
+                order = await create_order(
+                    WORKER_URLS[origin], users[0], ids["canteen"], ids["counter"], ids["session"], ids["item"],
+                    f"gate16-{test_id}-{index}",
+                )
+                primary_history.append(order["id"])
+                await asyncio.gather(
+                    receive_order_event(customer_ws, order, "customer"),
+                    receive_order_event(staff_ws, order, "staff"),
+                    assert_no_event(unrelated_ws, "unrelated customer"),
+                )
+                await asyncio.gather(
+                    assert_no_event(customer_ws, "customer duplicate channel"),
+                    assert_no_event(staff_ws, "staff duplicate channel"),
+                )
+                print(f"[PASS] Authorized order mutation through worker {origin + 1} reached customer/staff sockets on worker {receiver + 1}, with scope isolation and no duplicate delivery.")
 
-            await asyncio.gather(
-                receive_event(primary_ws_1, expected_event),
-                receive_event(primary_ws_2, expected_event),
-                assert_no_event(unrelated_ws),
+        # Interrupt only the two Pub/Sub clients created by these test workers.
+        subscribers = await wait_for_subscribers(redis_client, redis_db, 2)
+        for client in subscribers:
+            if await redis_client.client_kill_filter(_id=str(client["id"])) != 1:
+                raise AssertionError("Could not isolate and disconnect a test worker's Pub/Sub connection.")
+        print("[PASS] Forced Redis subscriber disconnect was applied only to the two isolated test workers.")
+        await wait_for_subscribers(redis_client, redis_db, 2)
+        print("[PASS] Both workers reconnected and resubscribed to the isolated Redis channel.")
+        # Redis exposes the new SUBSCRIBE entry before the application listener
+        # finishes marking its manager connected. Allow that final reconnect
+        # step to complete before testing ticket consumption (which correctly
+        # fails closed while the manager is disconnected).
+        await asyncio.sleep(1.0)
+
+        primary_ticket = await issue_ticket(WORKER_URLS[1], users[0])
+        unrelated_ticket = await issue_ticket(WORKER_URLS[1], users[1])
+        staff_ticket = await issue_ticket(WORKER_URLS[1], users[2])
+        async with await connect_ws(WORKER_URLS[1], primary_ticket) as customer_ws, \
+                await connect_ws(WORKER_URLS[1], unrelated_ticket) as unrelated_ws, \
+                await connect_ws(WORKER_URLS[1], staff_ticket) as staff_ws:
+            await asyncio.gather(customer_ws.recv(), unrelated_ws.recv(), staff_ws.recv())
+            order = await create_order(
+                WORKER_URLS[0], users[0], ids["canteen"], ids["counter"], ids["session"], ids["item"],
+                f"gate16-{test_id}-recovered",
             )
-            print("[PASS] Redis Pub/Sub fans out across both workers and preserves recipient isolation.")
+            primary_history.append(order["id"])
+            await asyncio.gather(
+                receive_order_event(customer_ws, order, "customer"),
+                receive_order_event(staff_ws, order, "staff"),
+                assert_no_event(unrelated_ws, "unrelated customer after Redis reconnect"),
+            )
+            await asyncio.gather(
+                assert_no_event(customer_ws, "reconnected customer duplicate"),
+                assert_no_event(staff_ws, "reconnected staff duplicate"),
+            )
+            print("[PASS] Cross-worker order events recovered after Redis subscriber reconnect.")
 
-        replay_ticket = await issue_ticket(WORKER_URLS[0], users[0])
-        async with await connect_ws(WORKER_URLS[0], replay_ticket) as first_ws:
+        # REST history remains the source of truth after WebSocket reconnect.
+        status_code, history = await asyncio.to_thread(
+            _request_json,
+            f"{WORKER_URLS[1]}/api/v1/orders/me?page=1&size=10",
+            "GET",
+            {"Authorization": f"Bearer {create_access_token(users[0].id)}"},
+            None,
+        )
+        if status_code != 200 or not set(primary_history).issubset({entry["id"] for entry in history.get("items", [])}):
+            raise AssertionError(f"REST order reconciliation did not return committed test orders: {history!r}")
+        print("[PASS] REST order history reconciles the committed orders after live reconnect.")
+
+        fresh_ticket = await issue_ticket(WORKER_URLS[0], users[0])
+        async with await connect_ws(WORKER_URLS[0], fresh_ticket) as first_ws:
             if json.loads(await first_ws.recv()).get("user_id") != users[0].id:
-                raise AssertionError("Fresh WebSocket ticket was not accepted.")
-            try:
-                replay_ws = await connect_ws(WORKER_URLS[1], replay_ticket)
-            except (InvalidStatus, ConnectionClosedError):
-                print("[PASS] A consumed WebSocket ticket cannot be replayed across workers.")
-            else:
-                await replay_ws.close()
-                raise AssertionError("A consumed WebSocket ticket was accepted by the other worker.")
+                raise AssertionError("A fresh WebSocket ticket was not accepted.")
+            await expect_ws_rejected(WORKER_URLS[1], fresh_ticket, "Consumed WebSocket ticket replay across workers")
+        print("[PASS] Single-use ticket enforcement is shared across both workers.")
 
-        print("[PASS] Real cross-process Redis/WebSocket delivery, scoping and ticket replay checks passed.")
+        await expect_ws_rejected(WORKER_URLS[0], "invalid-ticket", "Invalid WebSocket ticket")
+        expired_ticket = create_websocket_ticket(users[0].id, expires_seconds=-10)
+        await expect_ws_rejected(WORKER_URLS[1], expired_ticket, "Expired WebSocket ticket")
+
+        inactive_ticket = await issue_ticket(WORKER_URLS[0], users[1])
+        async with session_factory() as db:
+            await db.execute(update(User).where(User.id == users[1].id).values(is_active=False))
+            await db.commit()
+        await expect_ws_rejected(WORKER_URLS[1], inactive_ticket, "Ticket for a deactivated user")
+        inactive_ticket_status, _ = await request_ticket(WORKER_URLS[0], users[1])
+        if inactive_ticket_status != 401:
+            raise AssertionError(f"Inactive account obtained a new WebSocket ticket: HTTP {inactive_ticket_status}.")
+        print("[PASS] Inactive users cannot obtain new privileged WebSocket access.")
+
+        print("[PASS] Real Redis multi-process order, auth, audience, replay, disconnect, recovery and REST reconciliation checks passed.")
         return True
     finally:
         for process in processes:
@@ -242,13 +397,23 @@ async def run_multi_worker_verification() -> bool:
                 process.wait(timeout=3)
         for handle in log_handles:
             handle.close()
+        if redis_client is not None:
+            await redis_client.aclose()
 
-        async with session_factory() as db:
-            for user in users:
-                persisted = await db.scalar(select(User).where(User.id == user.id))
-                if persisted is not None:
-                    await db.delete(persisted)
-            await db.commit()
+        if ids:
+            async with session_factory() as db:
+                user_ids = [user.id for user in users]
+                order_ids = select(Order.id).where(Order.user_id.in_(user_ids))
+                await db.execute(delete(OrderItem).where(OrderItem.order_id.in_(order_ids)))
+                await db.execute(delete(Order).where(Order.user_id.in_(user_ids)))
+                await db.execute(delete(CanteenStaff).where(CanteenStaff.user_id.in_(user_ids)))
+                await db.execute(delete(ServiceSession).where(ServiceSession.id == ids["session"]))
+                await db.execute(delete(MenuItem).where(MenuItem.id == ids["item"]))
+                await db.execute(delete(Category).where(Category.id == ids["category"]))
+                await db.execute(delete(Counter).where(Counter.id == ids["counter"]))
+                await db.execute(delete(Canteen).where(Canteen.id == ids["canteen"]))
+                await db.execute(delete(User).where(User.id.in_(user_ids)))
+                await db.commit()
         await engine.dispose()
 
 

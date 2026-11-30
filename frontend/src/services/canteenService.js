@@ -156,6 +156,37 @@ export async function getActiveSession(canteenId, counterId, { token, signal } =
 }
 
 /**
+ * Lists sessions using the paginated counter endpoint. Customers are always
+ * scoped to active sessions by the API; an empty result is returned as HTTP 200.
+ *
+ * @param {number|string} canteenId
+ * @param {number|string} counterId
+ * @param {Object} [options]
+ * @param {string} [options.token]
+ * @param {string} [options.status]
+ * @param {number} [options.page=1]
+ * @param {number} [options.size=20]
+ * @param {AbortSignal} [options.signal]
+ * @returns {Promise<Object>} Paginated service sessions
+ */
+export async function listSessions(
+  canteenId,
+  counterId,
+  { token, status, page = 1, size = 20, signal } = {}
+) {
+  const queryParams = new URLSearchParams({
+    page: String(page),
+    size: String(size),
+  });
+  if (status) queryParams.set('status', status);
+
+  return await api.get(
+    `canteens/${canteenId}/counters/${counterId}/sessions?${queryParams.toString()}`,
+    { token, signal }
+  );
+}
+
+/**
  * Retrieves queue status and waiting metrics for a counter's active session.
  * If no active session exists, the backend returns HTTP 404, which this function
  * gracefully catches and resolves as null.
@@ -417,6 +448,7 @@ export const canteenService = {
   createCounter,
   updateCounter,
   getActiveSession,
+  listSessions,
   getQueueStatus,
   getCanteenDiscoveryData,
   updateCanteen,

@@ -25,6 +25,7 @@ import { useParams, useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { orderService } from '../../services/orderService.js';
 import { canteenService } from '../../services/canteenService.js';
+import { asyncPoolSettled, fetchAllPages } from '../../services/paginationUtils.js';
 import { useOrderUpdates } from '../../hooks/useOrderUpdates.js';
 import { WS_STATUS } from '../../services/websocketService.js';
 
@@ -110,29 +111,54 @@ export default function OrderTracking() {
         }
 
         // Search active canteens and counters strictly matching the order's session_id
-        const canteensRes = await canteenService.listCanteens({ token, signal });
-        const canteensList = canteensRes.items || [];
+        const canteensResult = await fetchAllPages(
+          (page, size, requestSignal) =>
+            canteenService.listCanteens({ token, page, size, signal: requestSignal }),
+          { pageSize: 100, signal }
+        );
+        const canteensList = canteensResult.items || [];
+        const counterResults = await asyncPoolSettled(5, canteensList, async (c) => {
+          const countersResult = await fetchAllPages(
+            (page, size, requestSignal) =>
+              canteenService.listCounters(c.id, { token, page, size, signal: requestSignal }),
+            { pageSize: 100, signal }
+          );
+          return (countersResult.items || []).map((cnt) => ({ canteen: c, counter: cnt }));
+        });
+        const scopedCounters = counterResults
+          .filter((result) => result.status === 'fulfilled')
+          .flatMap((result) => result.value);
 
-        for (const c of canteensList) {
-          const countersRes = await canteenService.listCounters(c.id, { token, signal });
-          const countersList = countersRes.items || [];
-
-          for (const cnt of countersList) {
-            const activeSess = await canteenService.getActiveSession(c.id, cnt.id, {
+        // Check small batches so a match can stop further requests. A paginated
+        // ACTIVE-session list returns an empty 200 page when a counter is idle,
+        // avoiding expected 404 responses from /sessions/active.
+        for (let start = 0; start < scopedCounters.length; start += 10) {
+          const batch = scopedCounters.slice(start, start + 10);
+          const sessionResults = await asyncPoolSettled(5, batch, async ({ canteen: c, counter: cnt }) => {
+            const sessionsResult = await canteenService.listSessions(c.id, cnt.id, {
               token,
+              status: 'ACTIVE',
+              page: 1,
+              size: 1,
               signal,
             });
-            // Strictly match active session ID - never associate with unrelated counter
-            if (activeSess && activeSess.id === orderData.session_id) {
-              setCanteen(c);
-              setCounter(cnt);
-              const q = await canteenService.getQueueStatus(c.id, cnt.id, {
-                token,
-                signal,
-              });
-              setQueueStatus(q);
-              return;
-            }
+            const activeSession = sessionsResult.items?.[0] || null;
+            return activeSession?.id === orderData.session_id ? { canteen: c, counter: cnt } : null;
+          });
+          const matchingContext = sessionResults.find(
+            (result) => result.status === 'fulfilled' && result.value
+          )?.value;
+
+          if (matchingContext) {
+            setCanteen(matchingContext.canteen);
+            setCounter(matchingContext.counter);
+            const q = await canteenService.getQueueStatus(
+              matchingContext.canteen.id,
+              matchingContext.counter.id,
+              { token, signal }
+            );
+            setQueueStatus(q);
+            return;
           }
         }
       } catch (err) {

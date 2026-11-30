@@ -102,6 +102,8 @@ This document establishes the authoritative, source-verified API contracts, data
   - Body: `{ name?, location?, opening_time?, closing_time?, is_active? }`.
 - `GET /api/v1/canteens/{canteen_id}/counters`
   - Returns: Paginated list of counters.
+- `GET /api/v1/canteens/{canteen_id}/counters/{counter_id}`
+  - Returns: Counter details; the counter must belong to the specified canteen.
 - `POST /api/v1/canteens/{canteen_id}/counters`
   - Allowed: `SUPER_ADMIN`, `CANTEEN_ADMIN` (canteen-wide Manager).
   - Body: `{ name, counter_number, is_active }`.
@@ -114,6 +116,7 @@ This document establishes the authoritative, source-verified API contracts, data
 - `GET /api/v1/canteens/{canteen_id}/staff/me`
   - Allowed: Authenticated staff member. Returns their active assignments in this canteen.
 - `GET /api/v1/canteens/{canteen_id}/staff/candidates?email={exact_email}`
+  - Route path: `GET /api/v1/canteens/{canteen_id}/staff/candidates`; `email` is a required query parameter (exact match), not part of the path.
   - Allowed: `SUPER_ADMIN`, `CANTEEN_ADMIN` (canteen-wide Manager).
   - Excludes: Inactive users, `CUSTOMER` users, and `SUPER_ADMIN` users.
 - `POST /api/v1/canteens/{canteen_id}/staff`
@@ -121,11 +124,17 @@ This document establishes the authoritative, source-verified API contracts, data
   - Body: `{ user_id, counter_id, staff_role }`.
 - `PATCH /api/v1/canteens/{canteen_id}/staff/{assignment_id}`
   - Allowed: `SUPER_ADMIN` (all modifications), `CANTEEN_ADMIN` (non-manager modifications).
+- `GET /api/v1/canteens/{canteen_id}/staff/{assignment_id}`
+  - Returns: One assignment in the specified canteen, subject to canteen staff scope.
 
 ### Categories & Menu Items
 - `GET /api/v1/canteens/{canteen_id}/categories`
-  - Returns: List of categories.
+  - Query: `page` (default 1, >=1), `size` (default 20, 1–100). Returns `{ items, total, page, size, pages }`.
+- `GET /api/v1/canteens/{canteen_id}/categories/{category_id}`
+  - Returns: Category details scoped to the canteen.
 - `POST /api/v1/canteens/{canteen_id}/categories`
+  - Allowed: `SUPER_ADMIN`, `CANTEEN_ADMIN` (canteen-wide Manager).
+- `PATCH /api/v1/canteens/{canteen_id}/categories/{category_id}`
   - Allowed: `SUPER_ADMIN`, `CANTEEN_ADMIN` (canteen-wide Manager).
 - `GET /api/v1/canteens/{canteen_id}/items`
   - Query: `category_id`, `counter_id`, `is_available`, `page`, `size`.
@@ -136,6 +145,10 @@ This document establishes the authoritative, source-verified API contracts, data
   - Body: `{ category_id, counter_id, name, price, is_available?, preparation_time_minutes?, image_url? }`.
 - `PATCH /api/v1/canteens/{canteen_id}/items/{item_id}`
   - Allowed: `SUPER_ADMIN`, `CANTEEN_ADMIN` (Manager for item's counter).
+- `GET /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions`
+  - Query: optional `status`, plus `page` (default 1) and `size` (default 20, maximum 100). Customers see active sessions; staff access follows active assignment scope.
+- `GET /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}`
+  - Returns: Session details only when it belongs to the specified counter and the caller may access its scope.
 
 ### Service Sessions & Queue
 - `POST /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions`
@@ -146,8 +159,8 @@ This document establishes the authoritative, source-verified API contracts, data
 - `PATCH /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/close`
   - Allowed: `SUPER_ADMIN`, `CANTEEN_ADMIN` (Manager).
   - Pre-condition: All orders in session must be in terminal status (`COMPLETED`, `CANCELLED`). If unfinished orders exist, returns **HTTP 409 Conflict**.
-- `GET /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/queue`
-  - Allowed: Assigned staff (`MANAGER`, `OPERATOR`, `CASHIER`).
+- `GET /api/v1/canteens/{canteen_id}/counters/{counter_id}/queue`
+  - Returns: Current queue status for the counter. The session identifier is not in this route; authorization is checked against the counter and the caller's assignment.
 - `POST /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/serve-next`
   - Allowed: Assigned staff (`MANAGER`, `OPERATOR`). CASHIER receives HTTP 403.
   - Body: `{ expected_current_token: int }`.
@@ -175,6 +188,52 @@ This document establishes the authoritative, source-verified API contracts, data
   - Body: `{ status: "IN_PREPARATION" | "READY_FOR_PICKUP" | "COMPLETED" | "CANCELLED", cancellation_reason?: string }`.
   - Returns the updated `OrderResponse`; invalid lifecycle transition returns HTTP 409.
 
+### Root, health and WebSocket authentication
+- `GET /` returns the API welcome payload.
+- `GET /health` returns application process health; it does not prove PostgreSQL or Redis readiness.
+- `GET /health/db` runs a database connectivity check and returns HTTP 503 when PostgreSQL is unavailable.
+- `POST /api/v1/ws/ticket` requires a valid Bearer access token and returns `{ ticket, expires_in }`; the ticket expires after 60 seconds and is used as the `ticket` query parameter for a WebSocket connection.
+- WebSocket connections are accepted at `/ws` and `/api/v1/ws` with `?ticket=<ticket>`. Invalid, expired, consumed, or inactive-user tickets are rejected before connection acceptance. Single-use consumption and Redis outage behavior depend on `REDIS_SINGLE_USE_TICKETS` and `REDIS_TICKET_FAIL_CLOSED`.
+
+### OpenAPI route inventory
+This inventory is checked against `app.openapi()` from `backend/app/main.py`. Path parameters are shown in braces; list query parameters and bodies are described above.
+
+| Method | Path | Operation |
+|---|---|---|
+| POST | `/api/v1/auth/login` | OAuth2 password login |
+| POST | `/api/v1/auth/register` | Customer registration |
+| GET | `/api/v1/auth/me` | Current user |
+| GET, POST | `/api/v1/canteens` | List / create canteens |
+| GET, PATCH | `/api/v1/canteens/{canteen_id}` | Read / update canteen |
+| GET, POST | `/api/v1/canteens/{canteen_id}/categories` | List / create categories |
+| GET, PATCH | `/api/v1/canteens/{canteen_id}/categories/{category_id}` | Read / update category |
+| GET, POST | `/api/v1/canteens/{canteen_id}/counters` | List / create counters |
+| GET, PATCH | `/api/v1/canteens/{canteen_id}/counters/{counter_id}` | Read / update counter |
+| GET | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/queue` | Counter queue status |
+| GET, POST | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions` | List / start sessions |
+| GET | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/active` | Active session |
+| GET | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}` | Session detail |
+| PATCH | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/close` | Close session |
+| GET, POST | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders` | List / create orders |
+| GET | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders/{order_id}` | Staff order detail |
+| PATCH | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders/{order_id}/status` | Staff order status |
+| POST | `/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/serve-next` | Advance serving token |
+| GET, POST | `/api/v1/canteens/{canteen_id}/items` | Browse / create menu items |
+| GET, PATCH | `/api/v1/canteens/{canteen_id}/items/{item_id}` | Read / update menu item |
+| GET, POST | `/api/v1/canteens/{canteen_id}/staff` | List / assign staff |
+| GET | `/api/v1/canteens/{canteen_id}/staff/candidates` | Candidate lookup (`email` query) |
+| GET | `/api/v1/canteens/{canteen_id}/staff/me` | Current user's assignments |
+| GET, PATCH | `/api/v1/canteens/{canteen_id}/staff/{assignment_id}` | Read / update assignment |
+| GET | `/api/v1/orders/me` | Customer order history |
+| GET | `/api/v1/orders/{order_id}` | Customer order detail |
+| POST | `/api/v1/orders/{order_id}/cancel` | Cancel customer order |
+| POST | `/api/v1/ws/ticket` | Issue WebSocket ticket |
+| GET | `/` | API welcome |
+| GET | `/health` | Process health |
+| GET | `/health/db` | Database health |
+
+The WebSocket routes `/ws` and `/api/v1/ws` are ASGI WebSocket routes and therefore do not appear as HTTP methods in the OpenAPI inventory.
+
 #### Order response fields (source of truth: `backend/app/schemas/order.py`)
 
 - `OrderResponse`: `id`, `user_id`, `order_number`, `session_id`, `token_number`, `status`, `total_amount`, `special_instructions`, `placed_at`, `ready_at`, `completed_at`, `cancelled_at`, `cancellation_reason`, `items`, `is_replayed`, `created_at`, `updated_at`.
@@ -196,7 +255,7 @@ This document establishes the authoritative, source-verified API contracts, data
   - `/customer/orders` -> Order History
 - **Staff Routes**:
   - `/staff/queue` -> Live Counter Queue & Order Fulfillment
-  - `/staff/history` -> Past Sessions / Orders
+  - `/staff/orders` -> Staff order management; `/staff/history` is not a registered route.
 - **Admin Routes**:
   - `/admin` -> Redirects to active canteen overview
   - `/admin/canteens/:canteenId/overview` -> Overview Metrics

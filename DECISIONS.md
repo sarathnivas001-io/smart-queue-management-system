@@ -30,19 +30,20 @@ This register separates existing constraints from proposals that still need user
 
 ## Proposals requiring approval
 
-1. The documented auth path is /api/v1/auth/login, matching the existing backend route and frontend client. Relevant order contracts have also been reconciled; full endpoint-by-endpoint reconciliation remains open.
+1. The documented auth path is /api/v1/auth/login, matching the existing backend route and frontend client. The API contract inventory now includes all 31 HTTP OpenAPI path templates; continue to keep it synchronized.
 2. Define behavior when menu price/availability changes during order submission, then add a targeted isolated race test. No serialization policy is assumed.
 3. Define rate-limit requirements and whether enforcement belongs in app or approved upstream gateway.
 4. Define expected WebSocket revocation behavior/window for account or assignment changes.
 5. Confirm production CORS origins and Redis single-use/fail-closed policy.
 6. Clarify whether existing Super Admin shell is accepted scaffolding or an unplanned artifact; do not remove or expand it without approval.
-7. No additional product decision is needed for the confirmed order-confirmation amount field mismatch; the approved remediation now uses `unit_price` and `subtotal`. Interactive post-fix browser confirmation is still pending.
+7. No additional product decision is needed for the confirmed order-confirmation amount mismatch; the approved fix uses `unit_price` and `subtotal`, and post-fix browser confirmation passed at mobile width.
 
 ## Verification decisions for the current checkpoint
 
-- Final full standard regression passed 46/46 suites, 1,202 checks, 0 failures, exit 0 on the isolated test DB. Historical reports with other totals remain unverified.
-- Browser Gate 11 is PARTIAL because only the pre-fix customer journey and route guard/logout were exercised. The approved `NaN` field-mapping fix is regression-covered; interactive post-fix confirmation remains pending.
-- Live Redis multi-process Gate 16 remains BLOCKED because the existing persistent loopback listener was not safe for test use and the dedicated non-default listener failed to start. The updated integration harness does not treat absence as PASS.
+- Final full standard regression passed 48/48 suites, 1,212 checks, 0 failures, exit 0 on the isolated test DB. Historical reports with other totals remain unverified.
+- Browser Gate 11 exercised post-fix customer, staff, admin screens, protected routes, responsive layouts, order amounts, cancellation and live tracking. Gate 11 remains PARTIAL for browser token expiry and admin CRUD submission.
+- Live Redis multi-process Gate 16 passed on the user-approved isolated loopback Memurai process. The installed service/config/data were left untouched.
+- Local dashboard queue metrics matched the isolated database/API snapshot. CORS was verified only for the local runtime; this is not production readiness evidence.
 - Readiness remains NOT READY while these and other mandatory verification items remain open.
 
 No new architectural decision is approved by this document.

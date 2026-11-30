@@ -46,10 +46,11 @@ When records conflict, preserve the conflict and evidence; do not choose an unsu
 
 ## Tests and verification
 
-- Consolidated regression: python backend/run_all_tests.py (46 standard suites: 44 backend scripts and 2 frontend utility suites; optional infrastructure suite is separate).
+- Consolidated regression: python backend/run_all_tests.py (48 standard suites: 44 backend scripts and 4 frontend utility/contract suites; optional infrastructure suite is separate).
 - Original subset: python backend/run_all_tests.py --original-only.
 - Optional Redis/multi-worker integration: python backend/run_all_tests.py --include-infra. It verifies two Uvicorn processes, Pub/Sub delivery, recipient isolation and ticket replay. It requires a `sqms_test_*` database plus loopback Redis on a dedicated non-default port and logical DB; it refuses to drop schemas or use the default persistent Redis port.
 - Frontend utility: node frontend/test_pagination_utils.mjs.
+- Frontend contract regressions: node frontend/test_order_item_amounts.mjs, node frontend/test_admin_menu_management_contract.mjs, and node frontend/test_order_tracking_session_lookup.mjs.
 - Frontend build: from frontend/, npm run build. Vite currently warns that the JS chunk exceeds 500 kB; record it. Use safe output when preserving existing generated files.
 - No frontend test or lint script is defined in package.json. Do not report either as run.
 - Backend tests are custom executable suites, not a pytest-discovered suite. Several read DATABASE_URL; inspect setup/cleanup and target before execution. A test name does not establish safety.

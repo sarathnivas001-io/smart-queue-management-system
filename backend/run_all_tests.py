@@ -60,6 +60,8 @@ STAGE9_10_7_SUITES = [
 FRONTEND_SUITES = [
     ("frontend/test_pagination_utils.mjs", "node"),
     ("frontend/test_order_item_amounts.mjs", "node"),
+    ("frontend/test_admin_menu_management_contract.mjs", "node"),
+    ("frontend/test_order_tracking_session_lookup.mjs", "node"),
 ]
 
 INFRASTRUCTURE_OPTIONAL_SUITES = [

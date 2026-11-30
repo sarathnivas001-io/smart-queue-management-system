@@ -2,6 +2,16 @@
 
 This records verified workspace changes and checks, not reconstructed commits.
 
+## 2026-11-30 — Final approved pre-Milestone 10 verification update
+
+- Fixed Admin Menu Management to use `canteenService.listCounters`; added a dependency-free service contract regression.
+- Updated Order Tracking to search all paginated canteens/counters and list active sessions through the 200-response sessions endpoint. Added seven regression checks. Browser retest found the correct acceptance canteen/session, showed current token #1 and one waiting order, and removed the repeated no-active-session 404 console errors.
+- Reconciled all 31 HTTP OpenAPI path templates in `docs/API_CONTRACT.md`; corrected the counter queue route, candidate query parameter, paginated category response, WebSocket ticket route, and staff `/orders` route.
+- Full isolated regression passed 48/48 suites, 1,212 checks, 0 failures, exit 0 in 97.0 seconds. Production build passed (100 modules); 516.14 kB minified JavaScript chunk warning remains.
+- Gate 16 live two-worker assertions passed using isolated DB `sqms_test_codex_20261130` and persistence-disabled loopback Memurai on port 16437, Redis DB14. The pre-existing Memurai service and its files were not changed.
+- Browser verification covered responsive customer checkout/confirmation/tracking/cancel, staff queue/fulfillment, admin overview/management screens, authorization routes, WebSocket connection, and clean console after reload. Gate 11 remains partial for browser expiry and admin CRUD submission.
+- Readiness remains **NOT READY**. Menu/order race, live assignment revocation policy, rate-limit policy, and production deployment settings remain open. Milestone 10 has not started.
+
 ## 2026-11-30 - Approved pre-Milestone 10 remediation
 
 - Fixed order confirmation unit/line amounts to read `unit_price` and `subtotal`; added five frontend regression assertions and included them in the standard suite.

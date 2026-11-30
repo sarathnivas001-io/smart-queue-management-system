@@ -126,7 +126,7 @@ export default function MenuManagement() {
         // 3. Fetch all counters
         fetchAllPages(
           (page, size, signal) =>
-            canteenService.getCanteenCounters(activeCanteenId, {
+            canteenService.listCounters(activeCanteenId, {
               token,
               page,
               size,

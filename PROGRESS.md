@@ -9,7 +9,7 @@
 - Development remains at Milestone 9, Stage 9.10.7. Only pre-Milestone 10 remediation and verification has been performed; Milestone 10 feature work has not started.
 - The order confirmation reads canonical API `unit_price` and `subtotal` fields. The admin menu page now calls the existing paginated `listCounters` service. Order tracking now searches every paginated canteen/counter and uses the paginated active-session endpoint to avoid expected 404 responses.
 - `docs/API_CONTRACT.md` now inventories all 31 HTTP OpenAPI paths and reflects the actual queue route, staff candidate query, paginated category response, WebSocket ticket route, and `/staff/orders` route.
-- Final verified changes were committed locally as `c40bb00` (`Close approved pre-Milestone 10 verification`), directly after the prior checkpoint. The working tree is clean and no Git remote is configured.
+- Final verified application changes were committed locally as `c40bb00` (`Close approved pre-Milestone 10 verification`), directly after the prior checkpoint. The browser token-expiry follow-up is recorded in the current report and gate ledger. No Git remote is configured.
 - Regression and browser checks used isolated PostgreSQL `sqms_test_codex_20261130`. Development DB `sqms_db` was not accessed or modified.
 
 ## Verification completed
@@ -18,6 +18,7 @@
 - Focused customer queue lookup regression: 7/7 checks; focused admin menu service contract regression: 3/3 checks.
 - Final `npm.cmd run build -- --outDir .build-check` from `frontend/`: exit 0; 100 modules transformed. Output JS is 516.14 kB and Vite retains its >500 kB chunk warning.
 - Gate 11 browser acceptance in Brave at 390×844 included customer discovery, menu/cart, order confirmation, tracking, cancellation, mobile layout, staff queue advancement and order preparation/ready transitions, admin overview and management pages, role-protected routes, and live WebSocket status. Post-fix order amounts were ₹25.00 unit, ₹25.00 subtotal, and ₹25.00 total. The latest tracking lookup found the correct canteen and showed serving token #1 with one waiting order. After refresh the browser console had no error badge; the initial repeated 404s no longer occurred.
+- Gate 11 token expiry follow-up: authenticated against the isolated test API configured for a one-minute token lifetime, waited past expiry, and reloaded the protected order route. The browser cleared the invalid token and redirected to /login. The API used port 8001 because port 8000 belonged to an unattributed pre-existing server, which was left untouched. No administrator CRUD submission was made.
 - Gate 16 live harness ran two Uvicorn worker processes against standalone loopback Memurai `127.0.0.1:16437`, logical DB 14, and the isolated test DB. Cross-worker order events in both directions, audience isolation, no duplicate delivery, scoped recovery after forced Pub/Sub disconnect, REST reconciliation, cross-worker ticket replay rejection, invalid/expired ticket rejection, and deactivated-user ticket rejection all passed. A first attempt shared Redis logical DB 15 with the browser API subscriber and timed out at subscriber isolation; rerunning on DB 14, isolated from the API process, passed all assertions.
 - Memurai `CONFIG GET save` was empty and `appendonly` was `no`; its data directory was in a dedicated temp folder. The installed Memurai service remained Stopped/Automatic. Windows Installer 1603/1730 remained tied to the pre-existing product's administrator ownership; no reinstall, service, config, or data changes were made.
 - Local runtime returned healthy application and database checks. CORS preflight for `http://127.0.0.1:3000` returned 200 with that origin; `https://unconfigured.invalid` returned 400 with no allow-origin header.
@@ -25,7 +26,7 @@
 
 ## Remaining requirements
 
-1. Gate 11 is partial: browser authentication expiry was not waited out or exercised with an expired browser token, and administrator CRUD mutations were not submitted in the browser. Backend regression covers the corresponding server paths.
+1. Gate 11 is partial: browser token expiry now clears the session and redirects to login, but administrator CRUD mutations were not submitted in the browser. Backend regression covers the corresponding server paths.
 2. Gate 09 remains partial until product semantics for menu price/availability changes racing order submission are approved and verified.
 3. Gate 10 remains partial: live account deactivation was verified, but live assignment-scope revocation while a socket is connected and the desired revocation window are not settled.
 4. Gate 18 is not verified: there is no application rate limiter and no approved upstream rate-limit policy to validate.

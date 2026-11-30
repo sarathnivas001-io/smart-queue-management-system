@@ -9,7 +9,7 @@
 - Development remains at Milestone 9, Stage 9.10.7. Only pre-Milestone 10 remediation and verification has been performed; Milestone 10 feature work has not started.
 - The order confirmation reads canonical API `unit_price` and `subtotal` fields. The admin menu page now calls the existing paginated `listCounters` service. Order tracking now searches every paginated canteen/counter and uses the paginated active-session endpoint to avoid expected 404 responses.
 - `docs/API_CONTRACT.md` now inventories all 31 HTTP OpenAPI paths and reflects the actual queue route, staff candidate query, paginated category response, WebSocket ticket route, and `/staff/orders` route.
-- Local changes remain uncommitted until the final review/commit. No Git remote is configured.
+- Final verified changes were committed locally as `c40bb00` (`Close approved pre-Milestone 10 verification`), directly after the prior checkpoint. The working tree is clean and no Git remote is configured.
 - Regression and browser checks used isolated PostgreSQL `sqms_test_codex_20261130`. Development DB `sqms_db` was not accessed or modified.
 
 ## Verification completed

@@ -5,6 +5,8 @@
 
 **Scope:** approved pre-Milestone 10 remediation, browser acceptance, Redis live verification, contract reconciliation, and record updates. Milestone 10 feature work has not started.
 
+**Local verification commit:** `c40bb00` (`Close approved pre-Milestone 10 verification`); no remote operation was performed.
+
 ## Approved corrections
 
 - Order confirmation amount formatting now maps the backend `OrderItemResponse.unit_price` and `subtotal` fields, with safe fallbacks. Its regression suite remains in the standard runner.

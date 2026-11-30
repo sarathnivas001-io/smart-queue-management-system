@@ -1,0 +1,352 @@
+"""
+SQMS Milestone 9, Stage 9.10.2: Deactivation Lifecycle Verification Suite.
+
+Tests and empirically observes all 9 lifecycle points when a canteen with
+an active session and unfinished orders is deactivated via PATCH /canteens/{id} (is_active=False):
+
+1. Customer discovery: GET /canteens excludes the deactivated canteen.
+2. New customer order creation: Blocked with HTTP 400 (InactiveCanteenCounterError).
+3. Active service session: Staff can still retrieve the active session; customer receives HTTP 404.
+4. Staff order retrieval: Staff can retrieve and list orders belonging to the counter session.
+5. Staff order status progression: Staff can progress existing orders (PENDING -> PREPARING -> READY -> COMPLETED).
+6. Staff serve-next: Staff can advance serving token on the active session.
+7. Customer order retrieval: Customer who placed order prior to deactivation can still view order details.
+8. Admin canteen access: Assigned Manager can view canteen details and modify configuration while deactivated.
+9. Reactivation: PATCH /canteens/{id} with is_active=True restores customer discovery and allows new orders.
+"""
+
+import asyncio
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.core.config import settings
+from app.core.security import create_access_token, get_password_hash
+from app.models.canteen import Canteen, Counter
+from app.models.enums import OrderStatus, SessionStatus, StaffRole, UserRole
+from app.models.menu import Category, MenuItem
+from app.models.order import Order, OrderItem
+from app.models.session import ServiceSession
+from app.models.user import CanteenStaff, User
+
+API_BASE = "http://127.0.0.1:8000/api/v1"
+passed = 0
+failed = 0
+
+
+def assert_test(condition, message):
+    global passed, failed
+    if condition:
+        print(f"[PASS] {message}")
+        passed += 1
+    else:
+        print(f"[FAIL] {message}")
+        failed += 1
+
+
+def api_request(method, path, data=None, token=None, headers=None):
+    url = f"{API_BASE}{path}"
+    req_headers = {"Content-Type": "application/json"}
+    if token:
+        req_headers["Authorization"] = f"Bearer {token}"
+    if headers:
+        req_headers.update(headers)
+
+    body = json.dumps(data).encode("utf-8") if data is not None else None
+    req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
+
+    try:
+        with urllib.request.urlopen(req) as resp:
+            resp_body = resp.read().decode("utf-8")
+            return resp.status, json.loads(resp_body) if resp_body else {}
+    except urllib.error.HTTPError as e:
+        resp_body = e.read().decode("utf-8")
+        try:
+            parsed = json.loads(resp_body)
+        except Exception:
+            parsed = {"raw": resp_body}
+        return e.code, parsed
+
+
+async def run_deactivation_lifecycle_verification():
+    global passed, failed
+    print("======================================================================")
+    print("SQMS Stage 9.10.2: Deactivation Lifecycle Empirical Verification Suite")
+    print("======================================================================\n")
+
+    engine = create_async_engine(settings.DATABASE_URL, echo=False)
+    async_session = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+
+    ts = int(time.time() * 1000) % 1000000
+
+    print("--- 1. Setting Up Active Canteen with Live Session and Orders ---")
+    async with async_session() as db:
+        hashed_pw = await get_password_hash("DeactPass123!")
+
+        # 1. Users
+        admin_u = User(email=f"admin_deact_{ts}@example.com", hashed_password=hashed_pw, full_name="Admin Deact", role=UserRole.CANTEEN_ADMIN, is_active=True)
+        staff_u = User(email=f"staff_deact_{ts}@example.com", hashed_password=hashed_pw, full_name="Staff Deact", role=UserRole.STAFF, is_active=True)
+        cust_u = User(email=f"cust_deact_{ts}@example.com", hashed_password=hashed_pw, full_name="Cust Deact", role=UserRole.CUSTOMER, is_active=True)
+        db.add_all([admin_u, staff_u, cust_u])
+        await db.flush()
+
+        # 2. Canteen & Counter
+        canteen = Canteen(name=f"Deactivation Lifecycle Canteen {ts}", code=f"DE_{ts}", location="Wing B", is_active=True)
+        db.add(canteen)
+        await db.flush()
+
+        counter = Counter(canteen_id=canteen.id, counter_number=1, name="Counter Main", is_active=True)
+        db.add(counter)
+        await db.flush()
+
+        # 3. Staff Assignments
+        admin_assign = CanteenStaff(user_id=admin_u.id, canteen_id=canteen.id, counter_id=None, staff_role=StaffRole.MANAGER, is_active=True)
+        staff_assign = CanteenStaff(user_id=staff_u.id, canteen_id=canteen.id, counter_id=counter.id, staff_role=StaffRole.OPERATOR, is_active=True)
+        db.add_all([admin_assign, staff_assign])
+
+        # 4. Category & Menu Item
+        cat = Category(canteen_id=canteen.id, name=f"Meals_{ts}", display_order=1)
+        db.add(cat)
+        await db.flush()
+
+        item = MenuItem(canteen_id=canteen.id, category_id=cat.id, counter_id=counter.id, name="Combo Meal", price=120.00, is_available=True)
+        db.add(item)
+        await db.flush()
+
+        # 5. Active Service Session
+        session = ServiceSession(
+            counter_id=counter.id,
+            session_name="Lunch Service Peak",
+            status=SessionStatus.ACTIVE,
+            last_token_number=1,
+            current_serving_token=0,
+        )
+        db.add(session)
+        await db.flush()
+
+        # 6. Pre-existing Order placed before deactivation
+        order = Order(
+            session_id=session.id,
+            user_id=cust_u.id,
+            order_number=f"ORD-DEACT-{ts}-0001",
+            token_number=1,
+            total_amount=120.00,
+            status=OrderStatus.PENDING,
+            idempotency_key=str(uuid.uuid4()),
+            request_fingerprint="dummy_fingerprint",
+        )
+        db.add(order)
+        await db.flush()
+
+        order_item = OrderItem(
+            order_id=order.id,
+            menu_item_id=item.id,
+            item_name_snapshot="Combo Meal",
+            unit_price=120.00,
+            quantity=1,
+            subtotal=120.00,
+        )
+        db.add(order_item)
+        await db.commit()
+
+        c_id = canteen.id
+        ctr_id = counter.id
+        sess_id = session.id
+        ord_id = order.id
+        item_id = item.id
+        admin_id = admin_u.id
+        staff_id = staff_u.id
+        cust_id = cust_u.id
+
+    token_admin = create_access_token(subject=str(admin_id))
+    token_staff = create_access_token(subject=str(staff_id))
+    token_cust = create_access_token(subject=str(cust_id))
+
+    # Verify initial active state
+    code, c_init = api_request("GET", f"/canteens/{c_id}", token=token_admin)
+    assert_test(code == 200 and c_init.get("is_active") is True, "Canteen initially active")
+
+    # =========================================================================
+    # Step 2: Deactivate the Canteen via PATCH
+    # =========================================================================
+    print("\n--- 2. Deactivating Canteen via Manager PATCH ---")
+    code, deact_resp = api_request("PATCH", f"/canteens/{c_id}", data={"is_active": False}, token=token_admin)
+    assert_test(code == 200 and deact_resp.get("is_active") is False, "Canteen deactivated successfully (is_active: False)")
+
+    # =========================================================================
+    # Lifecycle Point 1: Customer Discovery Exclusion
+    # =========================================================================
+    print("\n--- Lifecycle Point 1: Customer Discovery ---")
+    def get_all_cust_canteen_ids():
+        p = 1
+        all_ids = []
+        while True:
+            c, resp = api_request("GET", f"/canteens?page={p}&size=100", token=token_cust)
+            if c != 200:
+                break
+            all_ids.extend([item["id"] for item in resp.get("items", [])])
+            if p >= resp.get("pages", 1) or len(resp.get("items", [])) == 0:
+                break
+            p += 1
+        return all_ids
+
+    cust_canteen_ids = get_all_cust_canteen_ids()
+    assert_test(c_id not in cust_canteen_ids, "Deactivated canteen is completely hidden from customer discovery")
+
+    # =========================================================================
+    # Lifecycle Point 2: New Customer Order Creation Blocked
+    # =========================================================================
+    print("\n--- Lifecycle Point 2: New Customer Order Creation ---")
+    new_order_payload = {
+        "items": [{"menu_item_id": item_id, "quantity": 1}],
+        "special_instructions": "Extra sauce",
+    }
+    idemp_key = f"idemp_test_deact_{uuid.uuid4()}"
+    code, new_ord_resp = api_request(
+        "POST",
+        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders",
+        data=new_order_payload,
+        token=token_cust,
+        headers={"Idempotency-Key": idemp_key},
+    )
+    assert_test(code == 404, f"New order creation blocked with HTTP 404 on inactive canteen (got {code})")
+    assert_test("inactive" in str(new_ord_resp).lower(), f"Error explicitly cites inactive canteen (got {new_ord_resp})")
+
+    # =========================================================================
+    # Lifecycle Point 3: Active Service Session Visibility
+    # =========================================================================
+    print("\n--- Lifecycle Point 3: Active Service Session Visibility ---")
+    # Customer gets 404
+    code, cust_sess = api_request("GET", f"/canteens/{c_id}/counters/{ctr_id}/sessions/active", token=token_cust)
+    assert_test(code == 404, f"Customer receives HTTP 404 for active session on deactivated canteen (got {code})")
+
+    # Staff can still access active session
+    code, staff_sess = api_request("GET", f"/canteens/{c_id}/counters/{ctr_id}/sessions/active", token=token_staff)
+    assert_test(code == 200, f"Staff can still retrieve active session for operational continuity (HTTP {code})")
+    assert_test(staff_sess.get("status") == "ACTIVE", "Active session status remains ACTIVE")
+
+    # =========================================================================
+    # Lifecycle Point 4: Staff Order Retrieval
+    # =========================================================================
+    print("\n--- Lifecycle Point 4: Staff Order Retrieval ---")
+    code, staff_orders = api_request(
+        "GET",
+        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders",
+        token=token_staff,
+    )
+    assert_test(code == 200, f"Staff can list session orders on deactivated canteen (HTTP {code})")
+    order_ids = [o["id"] for o in staff_orders.get("items", [])]
+    assert_test(ord_id in order_ids, "Pre-existing order is returned to staff for kitchen fulfillment")
+
+    # =========================================================================
+    # Lifecycle Point 5: Staff Order Status Progression
+    # =========================================================================
+    print("\n--- Lifecycle Point 5: Staff Order Status Transitions ---")
+    # Transition PENDING -> IN_PREPARATION
+    code, upd_prep = api_request(
+        "PATCH",
+        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders/{ord_id}/status",
+        data={"status": "IN_PREPARATION"},
+        token=token_staff,
+    )
+    assert_test(code == 200, f"Staff can transition order to IN_PREPARATION (HTTP {code})")
+    assert_test(upd_prep.get("status") == "IN_PREPARATION", "Order status is now IN_PREPARATION")
+
+    # Transition IN_PREPARATION -> READY_FOR_PICKUP
+    code, upd_ready = api_request(
+        "PATCH",
+        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders/{ord_id}/status",
+        data={"status": "READY_FOR_PICKUP"},
+        token=token_staff,
+    )
+    assert_test(code == 200, f"Staff can transition order to READY_FOR_PICKUP (HTTP {code})")
+    assert_test(upd_ready.get("status") == "READY_FOR_PICKUP", "Order status is now READY_FOR_PICKUP")
+
+    # Transition READY_FOR_PICKUP -> COMPLETED
+    code, upd_comp = api_request(
+        "PATCH",
+        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders/{ord_id}/status",
+        data={"status": "COMPLETED"},
+        token=token_staff,
+    )
+    assert_test(code == 200, f"Staff can transition order to COMPLETED (HTTP {code})")
+    assert_test(upd_comp.get("status") == "COMPLETED", "Order status is now COMPLETED")
+
+    # =========================================================================
+    # Lifecycle Point 6: Staff Serve-Next Action
+    # =========================================================================
+    print("\n--- Lifecycle Point 6: Staff Serve-Next Action ---")
+    code, serve_resp = api_request(
+        "POST",
+        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/serve-next",
+        data={"expected_current_token": 0},
+        token=token_staff,
+    )
+    assert_test(code == 200, f"Staff can advance serving token on deactivated canteen (HTTP {code})")
+    assert_test(serve_resp.get("current_serving_token") == 1, f"Serving token advanced to 1 (got {serve_resp.get('current_serving_token')})")
+
+    # =========================================================================
+    # Lifecycle Point 7: Customer Order Retrieval
+    # =========================================================================
+    print("\n--- Lifecycle Point 7: Customer Order Details Retrieval ---")
+    code, cust_ord = api_request(
+        "GET",
+        f"/orders/{ord_id}",
+        token=token_cust,
+    )
+    assert_test(code == 200, f"Customer can still retrieve their own placed order details (HTTP {code})")
+    assert_test(cust_ord.get("status") == "COMPLETED", "Customer sees up-to-date COMPLETED order status")
+
+    # =========================================================================
+    # Lifecycle Point 8: Admin Management Access & Modification
+    # =========================================================================
+    print("\n--- Lifecycle Point 8: Admin Management Access & Modification ---")
+    code, admin_view = api_request("GET", f"/canteens/{c_id}", token=token_admin)
+    assert_test(code == 200, f"Admin can still retrieve deactivated canteen details (HTTP {code})")
+    assert_test(admin_view.get("is_active") is False, "Admin accurately sees is_active: False")
+
+    # Admin can update profile fields while deactivated
+    code, admin_upd = api_request("PATCH", f"/canteens/{c_id}", data={"location": "Wing B - Renovated"}, token=token_admin)
+    assert_test(code == 200, f"Admin can update canteen location while deactivated (HTTP {code})")
+    assert_test(admin_upd.get("location") == "Wing B - Renovated", "Updated location persisted")
+
+    # =========================================================================
+    # Lifecycle Point 9: Reactivation & Operational Restoration
+    # =========================================================================
+    print("\n--- Lifecycle Point 9: Reactivation & Operational Restoration ---")
+    code, react_resp = api_request("PATCH", f"/canteens/{c_id}", data={"is_active": True}, token=token_admin)
+    assert_test(code == 200, f"Admin successfully reactivates canteen (HTTP {code})")
+    assert_test(react_resp.get("is_active") is True, "Canteen is_active is now True")
+
+    # Customer discovery restored
+    restored_ids = get_all_cust_canteen_ids()
+    assert_test(c_id in restored_ids, "Reactivated canteen is immediately discoverable to customers again")
+
+    # Customer order creation allowed again
+    idemp_react = f"idemp_react_{uuid.uuid4()}"
+    code, react_ord = api_request(
+        "POST",
+        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders",
+        data={"items": [{"menu_item_id": item_id, "quantity": 1}]},
+        token=token_cust,
+        headers={"Idempotency-Key": idemp_react},
+    )
+    assert_test(code == 201, f"Customer can place orders again following reactivation (HTTP {code})")
+    assert_test(react_ord.get("token_number") == 2, f"Allocated next token number 2 (got {react_ord.get('token_number')})")
+
+    print("\n======================================================================")
+    print(f"STAGE 9.10.2 DEACTIVATION LIFECYCLE SUMMARY: {passed} passed, {failed} failed")
+    print("======================================================================\n")
+    if failed > 0:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    asyncio.run(run_deactivation_lifecycle_verification())

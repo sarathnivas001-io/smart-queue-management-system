@@ -1,0 +1,152 @@
+import argparse
+import re
+import subprocess
+import sys
+import time
+
+ORIGINAL_22_SUITES = [
+    ("backend/test_db_connection.py", "python"),
+    ("backend/test_stage1_security.py", "python"),
+    ("backend/test_stage2_auth.py", "python"),
+    ("backend/test_stage3_deps.py", "python"),
+    ("backend/test_stage4_router.py", "python"),
+    ("backend/test_stage5_canteen.py", "python"),
+    ("backend/test_stage5_menu.py", "python"),
+    ("backend/test_stage5_staff.py", "python"),
+    ("backend/test_stage6_sessions.py", "python"),
+    ("backend/test_stage6_queue.py", "python"),
+    ("backend/test_stage6_queue_status.py", "python"),
+    ("backend/test_stage6_integration.py", "python"),
+    ("backend/test_stage7_order_schemas.py", "python"),
+    ("backend/test_stage7_order_creation.py", "python"),
+    ("backend/test_stage7_order_idempotency.py", "python"),
+    ("backend/test_stage7_order_retrieval.py", "python"),
+    ("backend/test_stage7_order_lifecycle.py", "python"),
+    ("backend/test_stage8_websocket.py", "python"),
+    ("backend/test_stage8_customer_events.py", "python"),
+    ("backend/test_stage8_staff_events.py", "python"),
+    ("backend/test_stage8_redis_broadcast.py", "python"),
+    ("backend/test_stage8_reliability.py", "python"),
+]
+
+STAGE9_PRIOR_SUITES = [
+    ("backend/test_stage9_9_gap_closure.py", "python"),
+    ("backend/test_stage9_9_staff_flow.py", "python"),
+    ("backend/test_stage9_10_admin_flow.py", "python"),
+    ("backend/test_stage9_10_deactivation_lifecycle.py", "python"),
+    ("backend/test_stage9_10_counter_management.py", "python"),
+    ("backend/test_stage9_10_assignment_scope.py", "python"),
+    ("backend/test_stage9_10_staff_candidates.py", "python"),
+    ("backend/test_stage9_10_staff_management.py", "python"),
+    ("backend/test_stage9_10_staff_permission_lifecycle.py", "python"),
+    ("backend/test_stage9_10_category_management.py", "python"),
+    ("backend/test_stage9_10_menu_management.py", "python"),
+    ("backend/test_stage9_10_menu_customer_integration.py", "python"),
+    ("backend/test_stage9_10_session_management.py", "python"),
+    ("backend/test_stage9_10_session_concurrency.py", "python"),
+    ("backend/test_stage9_10_session_customer_staff_integration.py", "python"),
+    ("backend/test_stage9_10_pagination.py", "python"),
+]
+
+STAGE9_10_7_SUITES = [
+    ("backend/test_stage9_10_full_workflow.py", "python"),
+    ("backend/test_stage9_10_security_matrix.py", "python"),
+    ("backend/test_stage9_10_admin_mutation_concurrency.py", "python"),
+    ("backend/test_stage9_10_order_mutation_integrity.py", "python"),
+    ("backend/test_stage9_10_websocket_security.py", "python"),
+    ("backend/test_stage9_10_cart_revalidation_pagination.py", "python"),
+]
+
+FRONTEND_SUITES = [
+    ("frontend/test_pagination_utils.mjs", "node"),
+]
+
+INFRASTRUCTURE_OPTIONAL_SUITES = [
+    ("backend/test_stage8_multi_worker_processes.py", "python"),
+]
+
+
+def count_checks(output: str):
+    # Counts [PASS] and [FAIL] indicators in the test output
+    passes = len(re.findall(r"\[PASS\]", output))
+    fails = len(re.findall(r"\[FAIL\]", output))
+    # Some older tests might have "PASSED" or "assert" count
+    return passes, fails
+
+
+def main():
+    parser = argparse.ArgumentParser(description="SQMS Consolidated Regression Test Runner")
+    parser.add_argument("--original-only", action="store_true", help="Run only the original 22 regression suites")
+    parser.add_argument("--include-infra", action="store_true", help="Include optional standalone Redis multi-worker test")
+    args = parser.parse_args()
+
+    if args.original_only:
+        test_groups = [("Original 22 Regression Suites", ORIGINAL_22_SUITES)]
+    else:
+        test_groups = [
+            ("Original 22 Regression Suites", ORIGINAL_22_SUITES),
+            ("Stage 9.9 & 9.10 Prior Suites", STAGE9_PRIOR_SUITES),
+            ("Stage 9.10.7 Integration & Security Suites", STAGE9_10_7_SUITES),
+            ("Frontend Unit & Pagination Suites", FRONTEND_SUITES),
+        ]
+        if args.include_infra:
+            test_groups.append(("Standalone Multi-Worker Infrastructure Checks", INFRASTRUCTURE_OPTIONAL_SUITES))
+
+    results = []
+    all_ok = True
+    total_checks_passed = 0
+    total_checks_failed = 0
+    t_start = time.time()
+
+    print("=" * 80)
+    print("SQMS CONSOLIDATED REGRESSION EXECUTION")
+    print("=" * 80)
+
+    for group_name, suite_list in test_groups:
+        print(f"\n--- {group_name} ({len(suite_list)} suites) ---")
+        for tf, runner in suite_list:
+            print(f"Running {tf}...", end=" ", flush=True)
+            t0 = time.time()
+            if runner == "node":
+                cmd = ["node", tf]
+            else:
+                cmd = [sys.executable, "-u", tf]
+
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            dt = time.time() - t0
+            output = (res.stdout or "") + (res.stderr or "")
+            c_pass, c_fail = count_checks(output)
+            total_checks_passed += c_pass
+            total_checks_failed += c_fail
+
+            if res.returncode == 0:
+                print(f"[PASS] ({dt:.1f}s | {c_pass} checks)")
+                results.append((tf, "PASS", dt, res.returncode, c_pass, c_fail))
+            else:
+                print(f"[FAIL] ({dt:.1f}s | exit={res.returncode})")
+                print("STDOUT:\n", res.stdout[-800:] if res.stdout else "(empty)")
+                print("STDERR:\n", res.stderr[-800:] if res.stderr else "(empty)")
+                results.append((tf, "FAIL", dt, res.returncode, c_pass, c_fail))
+                all_ok = False
+
+    total_time = time.time() - t_start
+    total_suites = len(results)
+    passed_suites = sum(1 for _, s, _, _, _, _ in results if s == "PASS")
+    failed_suites = total_suites - passed_suites
+
+    print("\n" + "=" * 80)
+    print("CONSOLIDATED REGRESSION SUMMARY")
+    print("=" * 80)
+    print(f"Total Suites Executed:    {total_suites}")
+    print(f"Suites Passed:            {passed_suites}/{total_suites}")
+    print(f"Suites Failed:            {failed_suites}/{total_suites}")
+    print(f"Total Individual Checks:  {total_checks_passed} passed, {total_checks_failed} failed")
+    print(f"Total Execution Time:     {total_time:.1f}s")
+    print("=" * 80)
+
+    if not all_ok:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

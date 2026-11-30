@@ -27,10 +27,10 @@
 ## Remaining requirements
 
 1. Gate 11 is partial: browser token expiry now clears the session and redirects to login, but administrator CRUD mutations were not submitted in the browser. Backend regression covers the corresponding server paths.
-2. Gate 09 remains partial until product semantics for menu price/availability changes racing order submission are approved and verified.
-3. Gate 10 remains partial: live account deactivation was verified, but live assignment-scope revocation while a socket is connected and the desired revocation window are not settled.
-4. Gate 18 is not verified: there is no application rate limiter and no approved upstream rate-limit policy to validate.
-5. Gate 19 is not verified: there is no production deployment target/configuration to inspect. Production CORS origins, TLS termination, database/Redis endpoints, and single-use/fail-closed Redis settings still need deployment-owner confirmation. Source defaults have `REDIS_SINGLE_USE_TICKETS=False` and `REDIS_TICKET_FAIL_CLOSED=False`; the browser stores its bearer token in `sessionStorage`.
+2. G09 policy is approved; implementation gap: checkout does not send a confirmed unit price and the backend does not lock/read menu and category availability against concurrent changes. The approved atomic order/token/snapshot/idempotency guarantees must remain intact.
+3. G10 policy is approved; REST authorization already re-reads active assignment rows on each request and event publishing recomputes staff recipients, but assignment updates emit no cross-worker invalidation for already-open WebSockets and a stale-recipient event race is not covered.
+4. G18 policy is approved, but no shared rate limiter exists. Token refresh has no route in the current API contract; its limit is dormant until such a route is added.
+5. G19 production specification is prepared in docs/PRODUCTION_READINESS.md. Local source controls still need audit/validation, and a real deployment target is intentionally absent; G19 cannot pass until the user approves a target and required live checks. Source defaults have `REDIS_SINGLE_USE_TICKETS=False` and `REDIS_TICKET_FAIL_CLOSED=False`; the browser stores its bearer token in `sessionStorage`.
 
 ## Readiness
 

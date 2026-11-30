@@ -2,6 +2,10 @@
 
 **Planning only. No feature work is authorized here.** A protected route/layout and static placeholder already exist. Obtain explicit user approval before implementing each stage. Requirements marked “Needs approval” must be decided first.
 
+## Verified prerequisite checkpoint (2026-11-30)
+
+The isolated default regression passed 45/45 suites (1,196 checks), and the frontend production build passed. This does not close all prerequisites: browser Gate 11 is partial and revealed an order confirmation amount display defect; live Redis multi-process Gate 16 is blocked because Redis/Docker are unavailable. API contract reconciliation and production/security policy checks remain open. Milestone 10 feature work is not eligible until the outstanding mandatory gates close and a specific stage is approved. See PRE_MILESTONE_10_REPORT.md and VERIFICATION_GATES.md for evidence.
+
 ## Shared constraints and decisions
 
 - Preserve React/Vite JavaScript/JSX, FastAPI/Python, PostgreSQL, async SQLAlchemy/Alembic, existing auth and RBAC.

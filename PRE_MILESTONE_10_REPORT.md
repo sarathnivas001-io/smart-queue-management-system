@@ -12,6 +12,7 @@ The existing SQMS project was continued in place. A new full default regression 
 
 - Initialized a local Git repository as explicitly authorized. Reviewed staged paths and secret patterns; establishing the local baseline commit now. `.env` files, secrets, local databases, virtual environments, `node_modules`, build output, caches and logs are ignored. `frontend/.env.example` is included.
 - No remote is configured and nothing was pushed.
+- Initial baseline commit: `b2026b8` (`Baseline SQMS pre-Milestone 10 checkpoint`). Closure evidence was recorded in a follow-up documentation commit.
 - The original project files were preserved. No application source, migration, or dependency file was edited in this closure task. Documentation and root ignore rules were updated.
 - `git diff --cached --check` surfaced pre-existing whitespace issues in existing tracked source/tests/docs; these were not “fixed” by altering application code.
 

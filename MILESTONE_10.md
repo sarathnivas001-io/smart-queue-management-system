@@ -54,7 +54,7 @@ Pre-Milestone 10 development prerequisites are satisfied or resolved by approved
 - **Security:** implement the approved bootstrap/grant policy, audit actor/target/old/new/time/outcome, recent-authentication requirement and concurrent final-active-admin protection.
 - **Edge cases:** concurrent changes, inactive target, self-target, last privileged account, historical/active assignments.
 - **Acceptance/tests:** privilege matrix, atomicity/concurrency, audit records, API schemas and browser security acceptance.
-- **Gates/completion:** G02/G03/G08/G11/G17/G19 and security review pass.
+- **Gates/completion:** G02/G03/G08/G11/G17 and security review pass. G19 target-specific checks are deferred to production release and remain blocked.
 - **Approved scope:** secure bootstrap, privileged grants, recent authentication, final-active-admin concurrency protection and non-secret audit data.
 
 ## Stage 10.5 — Canteen administrator assignment
@@ -74,7 +74,7 @@ Pre-Milestone 10 development prerequisites are satisfied or resolved by approved
 - **Frontend:** accessible lists/detail, PII minimization, loading/empty/error, impact confirmation.
 - **Security/edge cases:** SUPER_ADMIN checks on each endpoint, BOLA/mass assignment defense, protect historical references; large lists, inactive/deactivated targets, concurrent updates.
 - **Acceptance/tests:** API scope/contract, pagination, minimization, lifecycle integrity and browser tests.
-- **Gates/completion:** G02/G03/G11/G12/G17/G19 pass; operator docs complete.
+- **Gates/completion:** G02/G03/G11/G12/G17 pass; operator docs complete. G19 target checks are deferred to production release and remain blocked.
 - **Approved scope:** paginated/searchable user management with minimal fields, account status controls, no impersonation, and no deletion of history.
 
 ## Stage 10.7 — Integration and security verification

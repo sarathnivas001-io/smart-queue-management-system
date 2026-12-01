@@ -226,6 +226,17 @@ The Redis-backed sliding-window limits below are configurable and shared across 
   - Order amounts are order values only. They do not represent payments collected or settled.
   - Returns no user-level identity, contact or credential fields. Metrics are database-derived snapshots; the frontend provides manual refresh and optional polling.
 
+### Super Admin governance (Milestone 10.4)
+
+- `PATCH /api/v1/super-admin/users/{user_id}/role`
+  - Allowed: active `SUPER_ADMIN` only; requires a valid access token issued within the previous 300 seconds. Sign in again before a sensitive role mutation if this window has elapsed.
+  - Body: `{ "role": "CUSTOMER" | "STAFF" | "CANTEEN_ADMIN" | "SUPER_ADMIN" }`; extra fields are rejected.
+  - Returns a minimal user summary (`id`, `email`, `full_name`, `role`, `is_active`, `created_at`); no phone, hash, token or credential fields.
+  - Writes the role and a non-secret audit event in the same transaction. The final active Super Admin cannot be demoted; competing global role changes serialize through a PostgreSQL transaction advisory lock. Successful role changes publish a cross-worker `user.privilege_changed` event to close affected WebSocket connections. REST authorization and WebSocket reconnection reload role/state from PostgreSQL.
+- `GET /api/v1/super-admin/audit?page=1&size=50`
+  - Allowed: `SUPER_ADMIN` only. Read-only, newest-first pagination (size 1–100). No API mutation or deletion route exists for audit records.
+- First-account bootstrap is an operator-run `backend/scripts/bootstrap_super_admin.py` command. It requires the one-time `SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP=true` environment opt-in, interactive password entry for a new account, typed confirmation, and zero existing active Super Admin accounts. It serializes with role changes and stores an audit record. Never pass the password in command arguments or logs.
+
 Limited HTTP requests return **429** with `Retry-After`. If Redis enforcement is unavailable, applicable HTTP requests fail closed with **503** and `Retry-After: 5`; the WebSocket application requests a **1013** close before acceptance, which the current ASGI transport exposes as an HTTP 403 handshake refusal. Forwarded IP information is honored only when the direct peer belongs to `TRUSTED_PROXY_IPS`; otherwise the direct peer address is used. Redis keys contain hashed identity components. Repeating an order request with the same authenticated user and idempotency key does not consume an additional order slot; normal idempotency fingerprint and ownership checks still apply. Rate-limit defaults are initial policy values and have not been capacity-certified against measured peak traffic.
 
 ### OpenAPI route inventory
@@ -261,6 +272,8 @@ This inventory is checked against `app.openapi()` from `backend/app/main.py`. Pa
 | GET | `/api/v1/orders/{order_id}` | Customer order detail |
 | POST | `/api/v1/orders/{order_id}/cancel` | Cancel customer order |
 | GET | `/api/v1/super-admin/dashboard` | Super Admin aggregate dashboard |
+| PATCH | `/api/v1/super-admin/users/{user_id}/role` | Reauthenticated global role change |
+| GET | `/api/v1/super-admin/audit` | Read-only privileged audit listing |
 | POST | `/api/v1/ws/ticket` | Issue WebSocket ticket |
 | GET | `/` | API welcome |
 | GET | `/health` | Process health |

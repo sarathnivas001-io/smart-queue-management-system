@@ -48,9 +48,9 @@ React/Vite production frontend; multi-worker FastAPI; PostgreSQL; Redis; HTTPS r
 
 ## Other open requirements
 
-- The auth path and HTTP OpenAPI path templates are recorded in `docs/API_CONTRACT.md`; the source currently exposes 33 path templates, including the Stage 10.2 dashboard and readiness check. Keep the inventory source-verified.
+- The auth path and HTTP OpenAPI path templates are recorded in `docs/API_CONTRACT.md`; the source currently exposes 35 path templates, including the dashboard, role mutation and audit listing. Keep the inventory source-verified.
 - Review G18 limits against measured peak-hour traffic before production release; required traffic and capacity inputs are currently unavailable.
-- The existing Super Admin UI is placeholder scaffolding; do not remove or expand it without approval.
+- Super Admin functionality is authorized for Milestone 10 Stages 10.1 through 10.7 as recorded below.
 
 ## G15 incident evidence and operator procedure
 
@@ -86,12 +86,12 @@ The user authorized continuous work within the documented pre-M10 scope: G09, G1
 
 ## Approved Milestone 10 scope (2026-12-01)
 
-The user approved sequential implementation of Stages 10.1?10.7. No routine intermediate approval is required within the stated scope. Do not begin Milestone 11.
+The user approved sequential implementation of Stages 10.1 through 10.7. No routine intermediate approval is required within the stated scope. Do not begin Milestone 11.
 
 - **Global dashboard:** authoritative backend metrics for canteens, counters, users, queues and orders; order value must never be described as payments collected. Provide manual refresh and configurable polling; avoid new real-time infrastructure.
 - **Canteen lifecycle:** list/search/filter/create/edit/activate/deactivate; no permanent deletion. Deactivation must return HTTP 409 while active sessions or outstanding orders exist. Preserve all related and historical records; do not cascade or implicitly mutate queue/order state.
 - **Global users:** paginated listing, search, role filtering and account status management using only necessary administrative fields. Never expose password hashes, credentials, tokens or secrets. Preserve existing roles and resource isolation; no impersonation.
-- **Super Admin governance:** provide secure bootstrap without hardcoded credentials; server-authorize privileged grants; require recent authentication or approved reauthentication for sensitive operations; prevent unauthorized privilege escalation; protect the last active Super Admin under concurrent mutations; preserve transaction consistency.
+- **Super Admin governance:** provide secure bootstrap without hardcoded credentials; server-authorize privileged grants; require recent authentication or approved reauthentication for sensitive operations; prevent unauthorized privilege escalation; protect the last active Super Admin under concurrent mutations; preserve transaction consistency. The implemented sensitive-role window is 300 seconds from token `iat`; first-admin bootstrap requires explicit one-time environment opt-in, interactive password entry and typed confirmation. Role changes serialize with PostgreSQL transaction advisory lock ID 1042716.
 - **Administrator assignment:** controlled canteen-admin assignment and revocation, current permission checks, existing cross-worker revocation infrastructure, unrelated assignments and history preserved.
 - **Audit:** capture actor, action, target, timestamp and outcome for privileged mutations, roles, assignments, account status and canteen lifecycle. Ordinary application users cannot modify audit records. Exclude credentials, tokens and unnecessary sensitive information. No automatic retention deletion is authorized.
 - **Sensitive sessions:** revalidate permissions after privilege changes and revoke affected sessions/subscriptions where required; backend authorization is authoritative.

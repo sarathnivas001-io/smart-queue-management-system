@@ -43,6 +43,7 @@ SUPPORTED_EVENT_TYPES: set[str] = {
     "dual.worker.test",
     "perf.test",
     "assignment.revoked",
+    "user.privilege_changed",
 }
 
 
@@ -386,12 +387,13 @@ class RedisManager:
             )
             return
 
-        if event_type == "assignment.revoked":
+        if event_type in {"assignment.revoked", "user.privilege_changed"}:
+            reason = "Staff assignment changed" if event_type == "assignment.revoked" else "User privileges changed"
             for uid in recipient_user_ids:
                 try:
                     close_user = getattr(self._conn_mgr, "disconnect_user", None)
                     if close_user is not None:
-                        await close_user(int(uid), code=1008, reason="Staff assignment changed")
+                        await close_user(int(uid), code=1008, reason=reason)
                 except (ValueError, TypeError):
                     continue
             self.record_event(str(event_id))
@@ -532,12 +534,13 @@ class RedisManager:
             len(recipient_user_ids),
         )
         self.record_event(event_id)
-        if event_type == "assignment.revoked":
+        if event_type in {"assignment.revoked", "user.privilege_changed"}:
+            reason = "Staff assignment changed" if event_type == "assignment.revoked" else "User privileges changed"
             for uid in recipient_user_ids:
                 try:
                     close_user = getattr(self._conn_mgr, "disconnect_user", None)
                     if close_user is not None:
-                        await close_user(int(uid), code=1008, reason="Staff assignment changed")
+                        await close_user(int(uid), code=1008, reason=reason)
                 except (ValueError, TypeError):
                     continue
             return event_id

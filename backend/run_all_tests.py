@@ -61,6 +61,7 @@ STAGE9_10_7_SUITES = [
     ("backend/test_stage10_rate_limit_policy.py", "python"),
     ("backend/test_super_admin_dashboard.py", "python"),
     ("backend/test_super_admin_canteen_lifecycle.py", "python"),
+    ("backend/test_super_admin_role_governance.py", "python"),
 ]
 
 FRONTEND_SUITES = [

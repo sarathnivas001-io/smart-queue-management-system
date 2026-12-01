@@ -42,11 +42,10 @@
 - Keep implementation reports concise. Update project records at meaningful checkpoints with verified outcomes, blockers and pending requirements.
 - These efficiency rules do not relax security, data isolation, regression, browser acceptance, distributed-runtime, approval, or other mandatory verification gates.
 
-## Limited consolidated authorization: pre-Milestone 10 (2026-11-30)
+## Historical consolidated authorization: pre-Milestone 10 (2026-11-30)
 
-The user explicitly authorized in the 2026-11-30 consolidated completion request the remaining documented pre-Milestone 10 remediation scope: G09 checkout consistency, G10 assignment revocation, G18 shared rate limiting, G06/G11 isolated browser acceptance, applicable G16 live verification, local G19 production-readiness controls/specification, and closure of other documented mandatory pre-M10 gates. This authorization waives a separate approval between stages only within that scope. Continue one stage at a time, with inspection, regression/security verification, documentation and local commits; do not begin Milestone 10 feature work.
+This section records the earlier G09/G10/G18 and pre-M10 verification authorization. It is historical and superseded for current work by the explicit Milestone 10 authorization below. Its restrictions on preserving user/development data, avoiding system-level changes, external infrastructure, remote Git operations and unapproved material policy changes remain in force.
 
-This limited authorization does not permit destructive changes to existing user/development data, development or production migrations, system-wide installations/services/configuration, administrator-level OS changes, major architectural changes outside the approved scope, paid/external infrastructure, public deployment, remote Git operations, or material changes to approved business/security policies. Stop for separate approval when any such action is required. Normal stage approval requirements remain in force for future milestones and work outside this pre-M10 scope.
 ## Project records and recovery
 
 - PROJECT_CONTEXT.md — verified architecture and feature/environment notes.
@@ -63,7 +62,7 @@ When records conflict, preserve the conflict and evidence; do not choose an unsu
 
 ## Tests and verification
 
-- Consolidated regression: `python backend/run_all_tests.py` runs 54 standard suites (47 backend scripts and 7 frontend utility/contract suites); the real multi-worker infrastructure harness is optional and separate. Each suite has a 180-second timeout. Before running, set `DATABASE_URL` to a disposable `sqms_test_*` database and set `SQMS_TEST_API_BASE` to an explicitly selected credential-free loopback API on a non-default port. The runner refuses to fall back to `backend/.env`'s database unless it is test-named, or to a default API port.
+- Consolidated regression: `python backend/run_all_tests.py` runs 55 standard suites (48 backend scripts and 7 frontend utility/contract suites); the real multi-worker infrastructure harness is optional and separate. Each suite has a 180-second timeout. Before running, set `DATABASE_URL` to a disposable `sqms_test_*` database and set `SQMS_TEST_API_BASE` to an explicitly selected credential-free loopback API on a non-default port. The runner refuses to fall back to `backend/.env`'s database unless it is test-named, or to a default API port.
 - Original subset: python backend/run_all_tests.py --original-only.
 - Optional Redis/multi-worker integration: `python backend/run_all_tests.py --include-infra`. It verifies two Uvicorn processes, Pub/Sub delivery, recipient isolation, ticket replay, and the added shared-limit/revocation live assertions. It requires a `sqms_test_*` database plus a deliberately launched loopback Redis-compatible service on a dedicated non-default port and logical DB; it refuses to drop schemas or use the default persistent Redis port. Do not report live assertions as passed when the service is unavailable.
 - Frontend utility: node frontend/test_pagination_utils.mjs.

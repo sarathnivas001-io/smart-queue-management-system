@@ -17,6 +17,14 @@ This records verified workspace changes and checks, not reconstructed commits.
 - Targeted fake-session lifecycle checks passed 3/3; the canteen frontend contract passed; Python compilation and whitespace checks passed. Live PostgreSQL/API and browser acceptance remain for the isolated Stage 10.7 checkpoint.
 - Standard regression runner now contains 54 suites (47 backend, 7 frontend), with each child process limited to 180 seconds. The historical 50-suite run remains unchanged.
 
+## 2026-12-01 — Stage 10.4 role governance and audit foundation
+
+- Added recent-authenticated Super Admin role mutation, a PostgreSQL transaction advisory lock protecting the final active Super Admin, same-transaction audit records, and a read-only paginated audit endpoint.
+- Added one-time operator bootstrap with explicit environment opt-in, interactive password entry, typed confirmation, and audit recording. No bootstrap action was run.
+- Added cross-worker privilege-change WebSocket invalidation using the existing Redis Pub/Sub mechanism; REST and reconnect authorization remain database-backed.
+- Targeted governance checks passed 6/6. Python compilation, 35-path OpenAPI inspection, Alembic offline SQL generation, and `git diff --check` passed. No live migration, existing database, or development service was changed.
+- Standard regression runner now contains 55 suites (48 backend, 7 frontend); the historical 50-suite, 1,233-check pass remains unchanged.
+
 ## 2026-12-01 — Stage 10.1 audit prepared for review
 
 - Prepared `STAGE_10_1_AUDIT.md` from the existing Super Admin frontend shell, backend routes/security dependencies, models/migrations, API contract and reusable service/UI patterns. The audit found no Super Admin global user-management API and no persisted audit-log model in the inspected backend paths.

@@ -2,12 +2,12 @@
 
 **Record date:** 2026-12-01 (Asia/Kolkata)
 
-**Authority:** Current pre-Milestone 10 checkpoint; see `VERIFICATION_GATES.md` and `PRE_MILESTONE_10_REPORT.md` for detailed evidence and limitations.
+**Authority:** Current Stage 10.1 audit checkpoint; see `VERIFICATION_GATES.md`, `PRE_MILESTONE_10_REPORT.md`, and `STAGE_10_1_AUDIT.md` for evidence and limitations.
 
 ## Current checkpoint
 
-- Repository checkpoint: `eff80b7` (`Close targeted pre-M10 verification gates`). The work remains local; no remote Git operation was performed.
-- SQMS remains at Milestone 9, Stage 9.10.7. G09/G10/G18 remediation and previously verified G16 evidence are preserved. No Milestone 10 feature implementation has started.
+- Pre-M10 closure records are committed at `6448c73` (`Record browser acceptance and approve G15 disposition`). The work remains local; no remote Git operation was performed.
+- SQMS has entered Milestone 10, Stage 10.1 under the user's conditional authorization. The read-only audit is documented in `STAGE_10_1_AUDIT.md`; no feature implementation or source change has started.
 - The user reported all 26 isolated manual browser checks passed: customer 3/3, price reconfirmation 6/6, staff 6/6, administrator CRUD 7/7, and authorization/isolation 4/4. Record these as user-performed results; the agent could not independently capture browser evidence.
 - The isolated browser environment used `sqms_test_qa_20261201`, with synthetic accounts and canteen/menu/session fixtures. The database and any manual acceptance records remain preserved; no cleanup or database drop was performed. The task-owned QA API and frontend servers were stopped after acceptance.
 - Existing regression/build/Redis evidence is unchanged: 50/50 standard suites and 1,233 checks at `c6529ad`; G09 targeted 23 pass markers; G18 deterministic 8/8 and healthy WebSocket 16/16; previous live Gate 16 19/19; prior isolated production build passed with its recorded chunk-size warning. None were repeated for this documentation update.
@@ -21,11 +21,11 @@
 
 ## Remaining development prerequisite
 
-Pre-Milestone 10 development prerequisites are satisfied, including the approved G15 disposition. Commit the closure records locally, then proceed to the user-authorized Milestone 10, Stage 10.1 audit. Keep the underlying G15 incident open and preserve all potentially affected records.
+The Stage 10.1 source-backed audit is prepared and awaits user review/approval of product and API scope. Keep the underlying G15 incident open and preserve all potentially affected records. Do not start Stage 10.2 until its scope and prerequisite policy decisions are approved.
 
 ## Production release readiness
 
 - G19 target-specific verification remains BLOCKED and deferred to the production release milestone.
 - G18 workload/capacity validation remains a release requirement using measured traffic and Redis capacity; do not invent traffic estimates or repeat provider-independent preparation.
 
-**Milestone 10 development readiness: READY to begin Stage 10.1. Production release readiness: BLOCKED as recorded above.**
+**Pre-M10 development prerequisites: SATISFIED for entry by evidence and approved G15 disposition. Stage 10.1 audit: AWAITING USER REVIEW. Production release readiness: BLOCKED as recorded above.**

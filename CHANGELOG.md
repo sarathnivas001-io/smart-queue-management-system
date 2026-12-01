@@ -48,6 +48,13 @@ This records verified workspace changes and checks, not reconstructed commits.
 - Existing Gate 16 19/19 live Redis evidence, G18 outage evidence, G15 disposition and pre-M10 user-performed browser acceptance are preserved. A new cross-worker account-status socket assertion was added to the optional harness but could not be run because temporary Memurai did not bind the isolated port. The existing service remains stopped and unchanged.
 - Stage 10 browser acceptance remains pending because the native browser-control pipe is unavailable. G19 target-specific deployment checks and workload-based capacity validation remain deferred to production release. Stage 10.7 is recorded as partial; no Milestone 11 work began.
 
+## 2026-12-01 — Stage 10.7 continuation attempt
+
+- Tried to resume Super Admin browser acceptance and the new live account-status cross-worker WebSocket assertion from checkpoint `b7d8a33`.
+- The native computer-use controller worked, but Brave was on a new-tab page. The isolated QA database connection timed out; no SQL query or mutation completed and the development database was not accessed.
+- No Redis-compatible listener or task API/frontend was available on the probed ports. The installed Redis/Memurai service-state query was unavailable, and no service state was changed.
+- Both acceptance checks remain unverified. Updated `STAGE_10_7_REPORT.md`, `VERIFICATION_GATES.md`, `PROGRESS.md`, and `ROADMAP.md` with the evidence and exact blockers. Milestone 11 did not start.
+
 ## 2026-12-01 — Stage 10.1 audit prepared for review
 
 - Prepared `STAGE_10_1_AUDIT.md` from the existing Super Admin frontend shell, backend routes/security dependencies, models/migrations, API contract and reusable service/UI patterns. The audit found no Super Admin global user-management API and no persisted audit-log model in the inspected backend paths.

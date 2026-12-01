@@ -1,7 +1,7 @@
 # Stage 10.7 — Integration and security verification
 
 **Date:** 2026-12-01 (Asia/Kolkata)  
-**Status:** Partial. Implementation through Stage 10.6 is committed. The final isolated regression and production build passed; new browser acceptance and one added live cross-worker account-status socket assertion remain blocked by unavailable local controls.
+**Status:** Partial. Implementation through Stage 10.6 is committed. The final isolated regression and production build passed; new browser acceptance and one added live cross-worker account-status socket assertion remain unverified because the isolated QA database and Redis-compatible listener were unavailable during the 2026-12-01 continuation attempt.
 
 ## Integration evidence
 
@@ -26,6 +26,15 @@
 - **Browser:** New Stage 10.2–10.6 Super Admin browser workflows were not verified. Computer Use native pipe initialization failed because the native pipe was unavailable. No browser action or QA data mutation occurred. A manual Super Admin browser session is required to verify dashboard rendering/refresh, canteen create/edit/deactivate conflicts, role/status filters and mutations, administrator assignment/revocation, confirmation/error states and authorization/resource isolation. The agent did not leave a frontend/API server running; use an isolated QA environment connected to a disposable `sqms_test_*` database.
 - **Live account-status WebSocket invalidation:** The optional two-worker harness now includes an assertion that deactivating a user closes that user's socket on the other worker and rejects subsequent REST authorization. This new assertion was not executed. The existing Memurai service is still stopped. A temporary no-persistence config was tried on loopback `127.0.0.1:16437`/DB14, but the existing binary did not bind the port. The temporary Memurai process was stopped; no service, installed configuration or system-wide setting was changed. To finish, launch the existing binary elevated with the temporary config (or provide another isolated Redis-compatible listener), then run `backend/run_all_tests.py --include-infra` with the test DB and `REDIS_URL=redis://127.0.0.1:16437/14`.
 - **Browser completion is still required** to claim Stage 10.7 acceptance. Do not begin Milestone 11 until the browser and live socket checks are completed or explicitly dispositioned.
+
+## Continuation attempt (2026-12-01)
+
+- The native computer-use controller initialized and returned the existing Brave window. Brave was on its new-tab page; no SQMS page, login, or browser workflow was exercised.
+- A bounded connection attempt to the retained isolated QA database `sqms_test_qa_20261201` timed out. No SQL query or mutation was completed. The development database `sqms_db` was not accessed.
+- Bounded loopback probes found no listener on `127.0.0.1:16437` (Redis-compatible listener), `127.0.0.1:18101` (task API), or `127.0.0.1:5173` / `:5175` (frontend candidate ports). No Redis/Memurai process was found. Querying the installed service state returned a Windows CIM access error; no service state was changed.
+- Consequently, neither Stage 10 Super Admin browser acceptance nor the new live cross-worker account-status invalidation assertion was run. There were no acceptance pass/fail results, and no QA records were modified.
+- Exact blocker: the preserved QA database endpoint did not accept a connection before timeout, so an isolated API could not be started; the Redis-compatible test listener and task-owned API/frontend were also absent. Required next step is restoring access to the existing isolated QA DB and providing an isolated Redis-compatible listener, then rerunning both acceptance checks. Do not substitute the development DB or change the installed Memurai service state.
+- Milestone 11 has not started. The repository currently contains no Milestone 11 stage specification to follow; a documented scope is required after Milestone 10 acceptance.
 
 ## Deferred release requirements
 

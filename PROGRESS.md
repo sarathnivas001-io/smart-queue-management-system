@@ -2,7 +2,7 @@
 
 **Record date:** 2026-12-01 (Asia/Kolkata)
 
-**Authority:** Stage 10.7 integration checkpoint; see `STAGE_10_7_REPORT.md`, `MILESTONE_10.md`, `DECISIONS.md`, and `VERIFICATION_GATES.md` for evidence and limitations.
+**Authority:** Stage 10.7 integration checkpoint; see `STAGE_10_7_REPORT.md`, `MILESTONE_10.md`, `DECISIONS.md`, `ROADMAP.md`, and `VERIFICATION_GATES.md` for evidence and limitations.
 
 ## Current checkpoint
 
@@ -30,3 +30,10 @@
 - G18 workload/capacity validation remains a release requirement using measured traffic and Redis capacity; do not invent traffic estimates or repeat provider-independent preparation.
 
 **Milestone 10: Stage 10.7 PARTIAL. Automated regression and production build pass; browser acceptance and the additional live account-status socket check remain open. Production release readiness: BLOCKED as recorded above.**
+
+## 2026-12-01 continuation attempt
+
+- The native computer-use controller was available, but Brave was on a new-tab page. The QA browser workflow was not exercised.
+- The isolated QA DB `sqms_test_qa_20261201` connection timed out. No SQL query or mutation completed, and `sqms_db` was not accessed.
+- No listener/process was available on Redis-compatible port 16437 or the task API/frontend candidate ports 18101, 5173, and 5175. The installed Redis/Memurai service-state query was unavailable; no service was changed.
+- Both required acceptance checks remain pending. No QA records were modified. No Milestone 11 stage has started; the repository has no Milestone 11 stage specification.

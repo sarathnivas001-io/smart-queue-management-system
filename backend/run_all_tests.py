@@ -63,6 +63,7 @@ STAGE9_10_7_SUITES = [
     ("backend/test_super_admin_canteen_lifecycle.py", "python"),
     ("backend/test_super_admin_role_governance.py", "python"),
     ("backend/test_super_admin_assignment_governance.py", "python"),
+    ("backend/test_super_admin_global_users.py", "python"),
 ]
 
 FRONTEND_SUITES = [
@@ -74,6 +75,7 @@ FRONTEND_SUITES = [
     ("frontend/test_super_admin_dashboard_contract.mjs", "node"),
     ("frontend/test_super_admin_canteen_contract.mjs", "node"),
     ("frontend/test_super_admin_assignment_contract.mjs", "node"),
+    ("frontend/test_super_admin_user_management_contract.mjs", "node"),
 ]
 
 INFRASTRUCTURE_OPTIONAL_SUITES = [

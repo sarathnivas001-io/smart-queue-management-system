@@ -12,6 +12,12 @@ class UserRoleUpdate(BaseModel):
     role: UserRole
 
 
+class UserStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_active: bool
+
+
 class CanteenAdminAssignmentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -226,13 +226,15 @@ The Redis-backed sliding-window limits below are configurable and shared across 
   - Order amounts are order values only. They do not represent payments collected or settled.
   - Returns no user-level identity, contact or credential fields. Metrics are database-derived snapshots; the frontend provides manual refresh and optional polling.
 
-### Super Admin governance (Milestone 10.4)
+### Super Admin governance and global users (Milestones 10.4 and 10.6)
 
+- `GET /api/v1/super-admin/users?page=1&size=50&search=...&role=...&is_active=...` returns a stable, paginated global user list. Search matches name or email; role/status filters are optional. The response contains only `id`, `email`, `full_name`, `role`, `is_active`, and `created_at`.
 - `PATCH /api/v1/super-admin/users/{user_id}/role`
   - Allowed: active `SUPER_ADMIN` only; requires a valid access token issued within the previous 300 seconds. Sign in again before a sensitive role mutation if this window has elapsed.
   - Body: `{ "role": "CUSTOMER" | "STAFF" | "CANTEEN_ADMIN" | "SUPER_ADMIN" }`; extra fields are rejected.
   - Returns a minimal user summary (`id`, `email`, `full_name`, `role`, `is_active`, `created_at`); no phone, hash, token or credential fields.
   - Writes the role and a non-secret audit event in the same transaction. The final active Super Admin cannot be demoted; competing global role changes serialize through a PostgreSQL transaction advisory lock. Successful role changes publish a cross-worker `user.privilege_changed` event to close affected WebSocket connections. REST authorization and WebSocket reconnection reload role/state from PostgreSQL.
+- `PATCH /api/v1/super-admin/users/{user_id}/status` accepts `{ "is_active": true|false }`, requires recent authentication, writes a non-secret audit event transactionally, and publishes the existing cross-worker privilege-change event. Deactivating the final active Super Admin conflicts; role changes and account status changes share the same PostgreSQL advisory lock.
 - `GET /api/v1/super-admin/audit?page=1&size=50`
   - Allowed: `SUPER_ADMIN` only. Read-only, newest-first pagination (size 1–100). No API mutation or deletion route exists for audit records.
 - First-account bootstrap is an operator-run `backend/scripts/bootstrap_super_admin.py` command. It requires the one-time `SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP=true` environment opt-in, interactive password entry for a new account, typed confirmation, and zero existing active Super Admin accounts. It serializes with role changes and stores an audit record. Never pass the password in command arguments or logs.
@@ -279,7 +281,9 @@ This inventory is checked against `app.openapi()` from `backend/app/main.py`. Pa
 | GET | `/api/v1/orders/{order_id}` | Customer order detail |
 | POST | `/api/v1/orders/{order_id}/cancel` | Cancel customer order |
 | GET | `/api/v1/super-admin/dashboard` | Super Admin aggregate dashboard |
+| GET | `/api/v1/super-admin/users` | Paginated global user directory |
 | PATCH | `/api/v1/super-admin/users/{user_id}/role` | Reauthenticated global role change |
+| PATCH | `/api/v1/super-admin/users/{user_id}/status` | Reauthenticated account activation/deactivation |
 | GET | `/api/v1/super-admin/audit` | Read-only privileged audit listing |
 | GET, POST | `/api/v1/super-admin/canteens/{canteen_id}/administrators` | List / assign canteen administrators |
 | PATCH | `/api/v1/super-admin/canteens/{canteen_id}/administrators/{assignment_id}` | Revoke / restore canteen administrator assignment |

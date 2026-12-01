@@ -32,6 +32,14 @@ This records verified workspace changes and checks, not reconstructed commits.
 - Added a paginated frontend workflow and route. Targeted backend checks passed 4/4, including fresh/stale/mismatched authentication, assignment audit, revocation publication and target-role validation. The frontend assignment contract passed. Python compilation passed; `app.openapi()` exposes 37 paths and `docs/API_CONTRACT.md` now records them.
 - Browser acceptance and live PostgreSQL/Redis integration checks were not run; they remain for Stage 10.7. The current runner contains 57 suites (49 backend, 8 frontend); no full regression or build was repeated at this stage.
 
+## 2026-12-01 — Stage 10.6 global user management
+
+- Added a Super Admin-only paginated directory with name/email search, global role and active-status filters, and a minimal response schema that excludes credentials, password hashes, tokens and phone fields.
+- Added audited role and account-status controls with recent authentication. Role changes and status changes share the PostgreSQL governance advisory lock; concurrent attempts cannot demote or deactivate the final active Super Admin. Status and role changes publish the existing cross-worker privilege-change event.
+- Added the global user management interface with accessible filtering, confirmation prompts, pagination and visible error/success states. No deletion or impersonation path was added.
+- Targeted governance checks passed 3/3; the frontend user-management contract passed; Python compilation and 39-path OpenAPI inspection passed. No live database or browser was used.
+- The standard runner now contains 59 suites (50 backend, 9 frontend); full regression and production build remain for Stage 10.7.
+
 ## 2026-12-01 — Stage 10.1 audit prepared for review
 
 - Prepared `STAGE_10_1_AUDIT.md` from the existing Super Admin frontend shell, backend routes/security dependencies, models/migrations, API contract and reusable service/UI patterns. The audit found no Super Admin global user-management API and no persisted audit-log model in the inspected backend paths.

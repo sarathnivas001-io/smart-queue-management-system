@@ -29,13 +29,16 @@ from app.schemas.super_admin_governance import (
     CanteenAdminAssignmentUpdate,
     GlobalUserSummary,
     UserRoleUpdate,
+    UserStatusUpdate,
 )
 from app.schemas.staff import StaffAssignmentCreate, StaffAssignmentUpdate
 from app.services.super_admin_governance import (
     FinalActiveSuperAdminError,
     GlobalUserNotFoundError,
     change_user_role,
+    change_user_status,
     list_canteen_admin_assignments,
+    list_global_users,
 )
 from app.services.canteen_service import get_canteen_by_id
 from app.services.staff_service import (
@@ -47,6 +50,8 @@ from app.services.staff_service import (
 )
 
 router = APIRouter()
+
+
 async def require_recent_super_admin(
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
     token: str = Depends(oauth2_scheme),
@@ -177,6 +182,40 @@ async def update_global_user_role(
 ) -> GlobalUserSummary:
     try:
         target = await change_user_role(db, current_user, user_id, role_update.role)
+    except GlobalUserNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from None
+    except FinalActiveSuperAdminError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from None
+    return GlobalUserSummary.model_validate(target)
+
+
+@router.get("/users", response_model=PaginatedResponse[GlobalUserSummary])
+async def get_global_users(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=50, ge=1, le=100),
+    search: str | None = Query(default=None, max_length=100),
+    role: UserRole | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
+) -> PaginatedResponse[GlobalUserSummary]:
+    cleaned_search = search.strip() if search else None
+    users, total = await list_global_users(db, page, size, cleaned_search or None, role, is_active)
+    summaries = [GlobalUserSummary.model_validate(user) for user in users]
+    return PaginatedResponse.create(items=summaries, total=total, page=page, size=size)
+
+
+@router.patch("/users/{user_id}/status", response_model=GlobalUserSummary)
+async def update_global_user_status(
+    user_id: int,
+    status_update: UserStatusUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_recent_super_admin),
+) -> GlobalUserSummary:
+    try:
+        target = await change_user_status(db, current_user, user_id, status_update.is_active)
     except GlobalUserNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from None
     except FinalActiveSuperAdminError as exc:

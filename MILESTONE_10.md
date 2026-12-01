@@ -23,8 +23,7 @@ Pre-Milestone 10 development prerequisites are satisfied or resolved by approved
 - **Security:** prove global permission paths and scoping; list risks without changing them.
 - **Edge cases:** empty/inactive resources, partial API failures, large lists, stale permissions.
 - **Acceptance/tests/gates:** source-backed capability matrix, endpoint/security matrix, migration/dependency impact and reviewed plan; contract/RBAC gates recorded; no source edits.
-- **Completion:** user-reviewed audit and approved product/API scope.
-- **Needs approval:** global user/role scope and audit requirements.
+- **Completion:** source-backed audit reviewed; user approved scope on 2026-12-01. Complete and committed in `2d50bf3` with the audit update in `STAGE_10_1_AUDIT.md`.
 
 ## Stage 10.2 — Global dashboard
 
@@ -52,7 +51,7 @@ Pre-Milestone 10 development prerequisites are satisfied or resolved by approved
 - **Objectives:** approved, auditable global role assignment.
 - **Requirements/API:** eligible-user lookup, explicit role mutation, constrained schema and atomic update; prevent escalation chains, invalid states, races, mass assignment.
 - **Frontend:** show current role/state, authorized controls, confirmation, denial/conflict feedback.
-- **Security:** decide SUPER_ADMIN grant/bootstrap policy; audit actor/target/old/new/time/reason; consider reauthentication/MFA; decide last-admin and self-demotion protection.
+- **Security:** implement the approved bootstrap/grant policy, audit actor/target/old/new/time/outcome, recent-authentication requirement and concurrent final-active-admin protection.
 - **Edge cases:** concurrent changes, inactive target, self-target, last privileged account, historical/active assignments.
 - **Acceptance/tests:** privilege matrix, atomicity/concurrency, audit records, API schemas and browser security acceptance.
 - **Gates/completion:** G02/G03/G08/G11/G17/G19 and security review pass.

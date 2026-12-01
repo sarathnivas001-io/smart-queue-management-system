@@ -12,6 +12,7 @@ from app.database import get_db
 from app.routers.auth import router as auth_router
 from app.routers.canteens import router as canteens_router
 from app.routers.orders import customer_router as customer_orders_router
+from app.routers.super_admin import router as super_admin_router
 from app.routers.websocket import ticket_router as ws_ticket_router, ws_router
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,11 @@ app.include_router(
     customer_orders_router,
     prefix=f"{settings.API_V1_STR}/orders",
     tags=["Customer Orders"],
+)
+app.include_router(
+    super_admin_router,
+    prefix=f"{settings.API_V1_STR}/super-admin",
+    tags=["Super Admin"],
 )
 app.include_router(
     ws_ticket_router,

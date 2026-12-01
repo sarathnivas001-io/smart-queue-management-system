@@ -59,6 +59,7 @@ STAGE9_10_7_SUITES = [
     ("backend/test_stage9_10_websocket_security.py", "python"),
     ("backend/test_stage9_10_cart_revalidation_pagination.py", "python"),
     ("backend/test_stage10_rate_limit_policy.py", "python"),
+    ("backend/test_super_admin_dashboard.py", "python"),
 ]
 
 FRONTEND_SUITES = [
@@ -67,6 +68,7 @@ FRONTEND_SUITES = [
     ("frontend/test_admin_menu_management_contract.mjs", "node"),
     ("frontend/test_order_tracking_session_lookup.mjs", "node"),
     ("frontend/test_order_price_confirmation.mjs", "node"),
+    ("frontend/test_super_admin_dashboard_contract.mjs", "node"),
 ]
 
 INFRASTRUCTURE_OPTIONAL_SUITES = [
@@ -149,7 +151,22 @@ def main():
             else:
                 cmd = [sys.executable, "-u", tf]
 
-            res = subprocess.run(cmd, capture_output=True, text=True)
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            except subprocess.TimeoutExpired as exc:
+                stdout = exc.stdout or ""
+                stderr = exc.stderr or ""
+                if isinstance(stdout, bytes):
+                    stdout = stdout.decode(errors="replace")
+                if isinstance(stderr, bytes):
+                    stderr = stderr.decode(errors="replace")
+                output = stdout + stderr
+                print("[FAIL] (timeout after 180s)")
+                print("Output before timeout:\n", output[-800:] if output else "(empty)")
+                results.append((tf, "FAIL", 180.0, 124, 0, 1))
+                total_checks_failed += 1
+                all_ok = False
+                continue
             dt = time.time() - t0
             output = (res.stdout or "") + (res.stderr or "")
             c_pass, c_fail = count_checks(output)

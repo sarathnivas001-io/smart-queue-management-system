@@ -48,7 +48,7 @@ React/Vite production frontend; multi-worker FastAPI; PostgreSQL; Redis; HTTPS r
 
 ## Other open requirements
 
-- The auth path and all 31 HTTP OpenAPI path templates are recorded in `docs/API_CONTRACT.md`; keep it source-verified.
+- The auth path and HTTP OpenAPI path templates are recorded in `docs/API_CONTRACT.md`; the source currently exposes 33 path templates, including the Stage 10.2 dashboard and readiness check. Keep the inventory source-verified.
 - Review G18 limits against measured peak-hour traffic before production release; required traffic and capacity inputs are currently unavailable.
 - The existing Super Admin UI is placeholder scaffolding; do not remove or expand it without approval.
 

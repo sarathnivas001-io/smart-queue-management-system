@@ -2,6 +2,14 @@
 
 This records verified workspace changes and checks, not reconstructed commits.
 
+## 2026-12-01 — Milestone 10.1 approval reconciliation and Stage 10.2 dashboard
+
+- Recorded the user's approved Stage 10 scope and G19 production deferral in `AGENTS.md`, `DECISIONS.md`, `MILESTONE_10.md`, and the Stage 10.1 audit. Committed documentation checkpoint `2d50bf3`.
+- Replaced the static Super Admin overview with aggregate dashboard UI and added the Super Admin-only backend metrics endpoint, UTC order windows and non-payment order-value wording. No new dependency or schema migration was introduced.
+- Targeted backend checks passed 7 assertions; the frontend dashboard contract check passed; Python compilation and `git diff --check` passed. The API contract now lists all 33 HTTP path templates.
+- Browser acceptance could not run because the local Computer Use native pipe was unavailable. The targeted backend suite uses fake query results; live PostgreSQL metric reconciliation and browser interaction remain pending integration.
+- Standard regression runner now contains 52 suites (46 backend, 6 frontend) and applies a 180-second timeout to each test process. The existing 50-suite, 1,233-check result remains historical and was not repeated at this stage.
+
 ## 2026-12-01 — Stage 10.1 audit prepared for review
 
 - Prepared `STAGE_10_1_AUDIT.md` from the existing Super Admin frontend shell, backend routes/security dependencies, models/migrations, API contract and reusable service/UI patterns. The audit found no Super Admin global user-management API and no persisted audit-log model in the inspected backend paths.

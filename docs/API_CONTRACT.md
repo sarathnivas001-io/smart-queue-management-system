@@ -30,6 +30,8 @@ This document establishes the authoritative, source-verified API contracts, data
 - `CANTEEN_ADMIN`: Administrator managing designated canteens, counters, staff, categories, menus, and service sessions.
 - `SUPER_ADMIN`: System-wide administrator with unrestricted cross-canteen and global provisioning privileges.
 
+> Milestone 10 adds global administrative capabilities in stages. Existing capabilities remain as documented below; new routes are listed in the Milestone 10 contract section. Authorization is enforced by database-backed Super Admin role checks.
+
 ### StaffRole (Operational Assignment Role)
 - `MANAGER`: Administrative lead for canteen or counter. If held by `CANTEEN_ADMIN`, permits canteen/counter management. If held by `STAFF`, permits queue supervision and order fulfillment, but **strictly forbids** administrative mutations.
 - `OPERATOR`: Operational kitchen/counter staff permitted to advance queue tokens (`serve-next`), prepare orders (`IN_PREPARATION`), mark ready (`READY_FOR_PICKUP`), and complete orders (`COMPLETED`).
@@ -214,6 +216,15 @@ The Redis-backed sliding-window limits below are configurable and shared across 
 | Authenticated administrative `POST`/`PUT`/`PATCH`/`DELETE` | Administrator user | 30/minute |
 | WebSocket `/ws` and `/api/v1/ws` connection attempts | Client IP and validated user when available | 10/minute |
 
+### Super Admin dashboard (Milestone 10.2)
+
+- `GET /api/v1/super-admin/dashboard?window=24h|7d|30d|all`
+  - Allowed: `SUPER_ADMIN` only, enforced by the backend.
+  - `window` defaults to `30d`; values represent a rolling UTC interval for order summaries. `all` includes all retained orders.
+  - Returns aggregate counts for total/active/inactive canteens, counters and users; user counts grouped by existing role; active service sessions; waiting orders in active sessions; order counts by current status; order value for non-cancelled orders; cancelled order value; selected window and snapshot timestamps.
+  - Order amounts are order values only. They do not represent payments collected or settled.
+  - Returns no user-level identity, contact or credential fields. Metrics are database-derived snapshots; the frontend provides manual refresh and optional polling.
+
 Limited HTTP requests return **429** with `Retry-After`. If Redis enforcement is unavailable, applicable HTTP requests fail closed with **503** and `Retry-After: 5`; the WebSocket application requests a **1013** close before acceptance, which the current ASGI transport exposes as an HTTP 403 handshake refusal. Forwarded IP information is honored only when the direct peer belongs to `TRUSTED_PROXY_IPS`; otherwise the direct peer address is used. Redis keys contain hashed identity components. Repeating an order request with the same authenticated user and idempotency key does not consume an additional order slot; normal idempotency fingerprint and ownership checks still apply. Rate-limit defaults are initial policy values and have not been capacity-certified against measured peak traffic.
 
 ### OpenAPI route inventory
@@ -248,10 +259,12 @@ This inventory is checked against `app.openapi()` from `backend/app/main.py`. Pa
 | GET | `/api/v1/orders/me` | Customer order history |
 | GET | `/api/v1/orders/{order_id}` | Customer order detail |
 | POST | `/api/v1/orders/{order_id}/cancel` | Cancel customer order |
+| GET | `/api/v1/super-admin/dashboard` | Super Admin aggregate dashboard |
 | POST | `/api/v1/ws/ticket` | Issue WebSocket ticket |
 | GET | `/` | API welcome |
 | GET | `/health` | Process health |
 | GET | `/health/db` | Database health |
+| GET | `/health/ready` | Dependency readiness |
 
 The WebSocket routes `/ws` and `/api/v1/ws` are ASGI WebSocket routes and therefore do not appear as HTTP methods in the OpenAPI inventory.
 

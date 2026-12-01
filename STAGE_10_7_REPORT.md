@@ -1,7 +1,7 @@
 # Stage 10.7 — Integration and security verification
 
 **Date:** 2026-12-01 (Asia/Kolkata)  
-**Status:** Partial. Implementation through Stage 10.6 is committed. The final isolated regression and production build passed; new browser acceptance and one added live cross-worker account-status socket assertion remain unverified because the isolated QA database and Redis-compatible listener were unavailable during the 2026-12-01 continuation attempt.
+**Status:** Acceptance complete (2026-12-01). Stages 10.1–10.6, the isolated regression/build, the Super Admin browser acceptance, and the added cross-worker account-status WebSocket assertion have passing evidence. Production release readiness remains blocked by G18/G19.
 
 ## Integration evidence
 
@@ -21,11 +21,15 @@
 - Updated isolated permission-test teardown to remove only that test's audit rows before deleting its synthetic actor accounts; the audit records' restrictive actor foreign key remains intact.
 - Applied the pending audit migration to the isolated test database so Alembic's schema check could run at head.
 
-## Remaining acceptance
+## Stage 10.7 acceptance results (2026-12-01)
 
-- **Browser:** New Stage 10.2–10.6 Super Admin browser workflows were not verified. Computer Use native pipe initialization failed because the native pipe was unavailable. No browser action or QA data mutation occurred. A manual Super Admin browser session is required to verify dashboard rendering/refresh, canteen create/edit/deactivate conflicts, role/status filters and mutations, administrator assignment/revocation, confirmation/error states and authorization/resource isolation. The agent did not leave a frontend/API server running; use an isolated QA environment connected to a disposable `sqms_test_*` database.
-- **Live account-status WebSocket invalidation:** The optional two-worker harness now includes an assertion that deactivating a user closes that user's socket on the other worker and rejects subsequent REST authorization. This new assertion was not executed. The existing Memurai service is still stopped. A temporary no-persistence config was tried on loopback `127.0.0.1:16437`/DB14, but the existing binary did not bind the port. The temporary Memurai process was stopped; no service, installed configuration or system-wide setting was changed. To finish, launch the existing binary elevated with the temporary config (or provide another isolated Redis-compatible listener), then run `backend/run_all_tests.py --include-infra` with the test DB and `REDIS_URL=redis://127.0.0.1:16437/14`.
-- **Browser completion is still required** to claim Stage 10.7 acceptance. Do not begin Milestone 11 until the browser and live socket checks are completed or explicitly dispositioned.
+- **Isolated browser:** Used only `sqms_test_qa_20261201`, API `127.0.0.1:18102`, and frontend `127.0.0.1:5176`. The Super Admin dashboard rendered 3 canteens, 3 counters, 6 users and 2 active sessions; Refresh now advanced the snapshot timestamp. The new synthetic Super Admin account was added only to this QA database because the saved Brave session was unavailable to the browser controller.
+- **Canteens:** Search found QA canteen `BQA1ECA4B02`. The UI edit saved the new location and showed a success status. A deactivation attempt displayed the active-work warning and returned HTTP 409: 1 active session and 0 outstanding orders. The canteen remained active. It and its active test session were preserved.
+- **Users and assignments:** Global role/status filters returned the matching QA rows. The synthetic manager account changed CUSTOMER → CANTEEN_ADMIN → CUSTOMER; the UI showed the confirmation and success state. Its account was deactivated, appeared in the inactive filter, then was reactivated and verified Active. QA administrator and manager assignments were each created and revoked; both show Revoked. No user, assignment, audit row or canteen was deleted.
+- **Authorization:** A synthetic public Customer registered and signed in. Direct navigation to `/super-admin` redirected to the Customer dashboard. The synthetic Customer and Super Admin QA accounts remain in the isolated QA database; no real account was used.
+- **Focused live cross-worker status assertion:** Two separate Uvicorn workers (ports 8101 and 8102) both subscribed to a dedicated loopback channel on `127.0.0.1:16437`, logical DB14. An ephemeral, in-memory RESP listener implemented the Redis protocol subset needed for Pub/Sub; preflight publish/receive succeeded. Worker 1 deactivated a synthetic customer (HTTP 200); the event `user.privilege_changed` reached worker 2, whose socket closed with code 1008. A follow-up REST request through worker 2 returned HTTP 401. The inactive test user and resulting audit evidence were retained. The two workers and temporary listener were stopped afterward.
+- **Scope of live evidence:** This was the requested focused account-status assertion. It did not rerun the broader optional Gate 16 harness, which also depends on Redis client enumeration/management commands, or re-run the prior 19/19 Gate 16 checks. The installed Memurai service state was not changed; querying the Windows service manager returned Access Denied. The temporary listener is not a full Redis server.
+- **Safety:** No connection, query or mutation targeted development database `sqms_db`. No G15 potentially affected record or retained audit row was cleaned up. No remote Git operation was made.
 
 ## Continuation attempt (2026-12-01)
 
@@ -35,6 +39,12 @@
 - Consequently, neither Stage 10 Super Admin browser acceptance nor the new live cross-worker account-status invalidation assertion was run. There were no acceptance pass/fail results, and no QA records were modified.
 - Exact blocker: the preserved QA database endpoint did not accept a connection before timeout, so an isolated API could not be started; the Redis-compatible test listener and task-owned API/frontend were also absent. Required next step is restoring access to the existing isolated QA DB and providing an isolated Redis-compatible listener, then rerunning both acceptance checks. Do not substitute the development DB or change the installed Memurai service state.
 - Milestone 11 has not started. The repository currently contains no Milestone 11 stage specification to follow; a documented scope is required after Milestone 10 acceptance.
+
+## Final continuation (2026-12-01)
+
+- The earlier continuation blocker above was resolved for the two required Stage 10.7 checks: isolated QA DB/API/frontend access was restored, browser acceptance passed, and the focused two-worker status invalidation assertion passed.
+- Stage 10.7 acceptance is complete. Milestone 10 can be closed for development acceptance; G15 remains an open operator incident, G18 capacity review and G19 target-specific verification remain production release blockers.
+- Milestone 11 still has no stage specification in the repository. No Milestone 11 implementation was started without a defined scope.
 
 ## Deferred release requirements
 

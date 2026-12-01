@@ -10,11 +10,11 @@ Historical handover claims, code observations, and current verification results 
 |---|---|---|
 | 1–8 | Earlier backend development; individual titles/evidence unavailable | Historically reported complete subject to verification |
 | 9 | Customer, staff and canteen-admin workflows through Stage 9.10.7 | Application exists; approved pre-M10 policy remediation is implemented locally. Current full regression and remaining gates are not all passing. |
-| 10 | Super Admin Portal; scope in `MILESTONE_10.md` | **In progress; Stage 10.7 partial.** Stages 10.1–10.6 are implemented and committed. The 59-suite regression and production build passed, but Stage 10 Super Admin browser acceptance and the new live cross-worker account-status socket check remain unverified. |
+| 10 | Super Admin Portal; scope in `MILESTONE_10.md` | **Development acceptance complete.** Stages 10.1–10.6, the 59-suite regression/build, Super Admin browser acceptance and the focused live cross-worker account-status check passed. G18/G19 production release blockers remain open. |
 
 ## Current checkpoint (2026-12-01)
 
-Approved G09 order price/availability, G10 assignment revocation, G18 rate limiting, local G19 controls, and Milestone 10 Stages 10.1–10.6 are implemented and documented. At checkpoint `b7d8a33`, the isolated 59-suite regression passed (1,277 checks) and the production build passed with the recorded large-bundle warning. Stage 10.7 acceptance remains partial. In the 2026-12-01 continuation attempt, the retained QA DB connection timed out and no Redis-compatible listener or task API/frontend was available, so the new browser and account-status socket checks were not run. The earlier G15 indeterminate-impact incident remains open; all potentially affected records remain preserved. Overall development acceptance is **PARTIAL** and production readiness remains **BLOCKED**. See `STAGE_10_7_REPORT.md` and `VERIFICATION_GATES.md`.
+Approved G09 order price/availability, G10 assignment revocation, G18 rate limiting, local G19 controls, and Milestone 10 Stages 10.1–10.6 are implemented and documented. The 59-suite regression passed (1,277 checks), the production build passed with the recorded large-bundle warning, Stage 10 browser acceptance passed against the isolated QA database, and the focused two-worker account-status assertion passed with observed Pub/Sub delivery. The earlier QA access/listener blocker was resolved for these checks. Milestone 10 development acceptance is **COMPLETE**. The G15 indeterminate-impact incident remains open with potentially affected records preserved; G18 workload capacity and G19 target-specific production verification remain **BLOCKED** for release. See `STAGE_10_7_REPORT.md` and `VERIFICATION_GATES.md`.
 
 ## Historical pre-Milestone 10 snapshot (superseded)
 
@@ -27,4 +27,4 @@ Approved G09 order price/availability, G10 assignment revocation, G18 rate limit
 
 ## Milestone 11
 
-No Milestone 11 stage specification is present in the repository. Do not start it until Milestone 10 acceptance is complete and a documented scope is available.
+Milestone 10 acceptance is complete, but no Milestone 11 objective or stage specification is present in the repository. Start M11 after its scope and acceptance criteria are documented; do not infer its product scope from the deferred G18/G19 production release blockers.

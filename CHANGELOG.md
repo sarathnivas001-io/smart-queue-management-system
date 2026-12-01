@@ -2,6 +2,14 @@
 
 This records verified workspace changes and checks, not reconstructed commits.
 
+## 2026-12-01 — Stage 10.7 acceptance closure
+
+- Verified the Super Admin dashboard refresh, QA canteen edit and active-session deactivation conflict, global user role/status controls, administrator assignment/revocation, and Customer denial of the Super Admin route in `sqms_test_qa_20261201`.
+- Ran the focused account-status check across two separate Uvicorn workers using an ephemeral loopback Redis-protocol Pub/Sub listener. The status event reached the other worker, which closed the socket with 1008; the follow-up REST request returned 401.
+- Updated the verification gates and milestone records. Milestone 10 development acceptance is complete. The broader optional Gate 16 suite was not repeated; G15 remains open, and G18/G19 production release blockers remain unchanged.
+- No development database or installed Memurai service state was changed. No remote Git operation was performed.
+- Milestone 11 still has no documented objective or stages; no M11 implementation began.
+
 ## 2026-12-01 — Milestone 10.1 approval reconciliation and Stage 10.2 dashboard
 
 - Recorded the user's approved Stage 10 scope and G19 production deferral in `AGENTS.md`, `DECISIONS.md`, `MILESTONE_10.md`, and the Stage 10.1 audit. Committed documentation checkpoint `2d50bf3`.

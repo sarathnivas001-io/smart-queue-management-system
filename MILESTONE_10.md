@@ -1,6 +1,6 @@
 # Milestone 10 — Super Admin Portal
 
-**Status: Implementation authorized; Stage 10.7 verification is partial.** The user approved the product/API scope and sequential Stage 10.1–10.7 implementation on 2026-12-01. Stage 10.7 passed the full isolated regression and production build; new Super Admin browser acceptance and one additional live account-status WebSocket check remain unverified. Do not begin Milestone 11.
+**Status: Development acceptance complete (2026-12-01).** Stages 10.1–10.6, the isolated regression/build, Super Admin browser acceptance and the focused live cross-worker account-status WebSocket assertion passed. G15 remains an open operator incident; G18 capacity validation and G19 target-specific verification remain production release blockers.
 
 ## Verified prerequisite checkpoint (2026-12-01)
 
@@ -83,4 +83,4 @@ Pre-Milestone 10 development prerequisites are satisfied or resolved by approved
 - **Requirements:** isolated full regression, production build, API contract, migrations, browser, RBAC, concurrency and Redis/WebSocket checks where used.
 - **Security:** privilege escalation, object authorization, XSS/secret exposure, rate limits, audit, stale socket permissions and abuse paths.
 - **Acceptance:** approved criteria pass; no untriaged critical/high issue; residual blocked gates are explicit and accepted before closure.
-- **Gates/completion:** reconcile register with exact commands/environment/evidence; update progress/changelog/report. G19 target-specific checks and workload-based capacity validation are deferred to production release and remain BLOCKED; they do not block Milestone 10 development closure. Do not claim them passed. No Stage 11 work is authorized.
+- **Gates/completion:** reconcile register with exact commands/environment/evidence; update progress/changelog/report. G19 target-specific checks and workload-based capacity validation are deferred to production release and remain BLOCKED; they do not block Milestone 10 development closure. Do not claim them passed.

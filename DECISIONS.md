@@ -82,3 +82,18 @@ Operator steps: (1) identify the former API process configuration and database/c
 ## Consolidated pre-Milestone 10 authorization (2026-11-30)
 
 The user authorized continuous work within the documented pre-M10 scope: G09, G10, G18, G06/G11, applicable G16, locally achievable G19, and other pre-M10 closure requirements. This does not authorize Milestone 10 implementation, destructive changes to user/development data, migrations, system-wide installation/service/OS changes, unapproved architecture or policy changes, paid/external infrastructure, public deployment, or remote Git operations. Separate approvals remain required outside this bounded authorization.
+
+
+## Approved Milestone 10 scope (2026-12-01)
+
+The user approved sequential implementation of Stages 10.1?10.7. No routine intermediate approval is required within the stated scope. Do not begin Milestone 11.
+
+- **Global dashboard:** authoritative backend metrics for canteens, counters, users, queues and orders; order value must never be described as payments collected. Provide manual refresh and configurable polling; avoid new real-time infrastructure.
+- **Canteen lifecycle:** list/search/filter/create/edit/activate/deactivate; no permanent deletion. Deactivation must return HTTP 409 while active sessions or outstanding orders exist. Preserve all related and historical records; do not cascade or implicitly mutate queue/order state.
+- **Global users:** paginated listing, search, role filtering and account status management using only necessary administrative fields. Never expose password hashes, credentials, tokens or secrets. Preserve existing roles and resource isolation; no impersonation.
+- **Super Admin governance:** provide secure bootstrap without hardcoded credentials; server-authorize privileged grants; require recent authentication or approved reauthentication for sensitive operations; prevent unauthorized privilege escalation; protect the last active Super Admin under concurrent mutations; preserve transaction consistency.
+- **Administrator assignment:** controlled canteen-admin assignment and revocation, current permission checks, existing cross-worker revocation infrastructure, unrelated assignments and history preserved.
+- **Audit:** capture actor, action, target, timestamp and outcome for privileged mutations, roles, assignments, account status and canteen lifecycle. Ordinary application users cannot modify audit records. Exclude credentials, tokens and unnecessary sensitive information. No automatic retention deletion is authorized.
+- **Sensitive sessions:** revalidate permissions after privilege changes and revoke affected sessions/subscriptions where required; backend authorization is authoritative.
+- **Production deferral:** target-specific G19 deployment checks and measured-workload rate-limit capacity validation remain production release requirements. G19 remains BLOCKED and is not a development milestone completion gate.
+- **G15:** preserve the approved indeterminate-impact development disposition. `sqms_db` remains an unconfirmed candidate; do not claim no impact, inspect/mutate/clean potentially affected records, or close the underlying operator incident without sufficient evidence.

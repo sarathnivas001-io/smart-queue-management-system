@@ -1,8 +1,8 @@
 # Milestone 10.1 — Super Admin Architecture and Backend Audit
 
-**Status:** Draft for user review. Source inspection only; no application source, API behavior, schema, or dependencies were changed.
-**Checkpoint:** `6448c73` (`Record browser acceptance and approve G15 disposition`)
-**Scope:** Stage 10.1 of `MILESTONE_10.md`; no Stage 10.2+ work has started.
+**Status:** Complete; the user approved the product/API scope on 2026-12-01 and authorized sequential implementation of Stages 10.1?10.7.
+**Checkpoint:** `3a20722` (`Prepare Stage 10.1 Super Admin audit`)
+**Scope:** Stage 10.1 audit and approval reconciliation. No application source, API behavior, schema, or dependencies were changed as part of the audit.
 
 ## Findings
 
@@ -45,22 +45,23 @@ The backend remains the authorization boundary: `get_current_user` loads current
 - Global aggregate endpoints may be needed for bounded database work at scale, but should be selected only after metrics and freshness are defined. Avoid N+1 fan-out across all canteens as an assumed design.
 - No dependency, migration, or architecture change is approved by this audit.
 
-## Scope decisions for user review
+## Approved scope decisions (2026-12-01)
 
-Before approving implementation scope, decide:
+The user approved the following scope and policies for implementation:
 
-1. **Dashboard:** Which global counts and status breakdowns are required? Define active/inactive semantics, date window, freshness, refresh behavior, and whether partial metric failures are acceptable. Confirm whether any user-level data is excluded from the dashboard.
-2. **Canteen operations:** Which Super Admin actions are in scope: read/list, create, update, or deactivate? Confirm behavior when sessions, orders, counters or assignments exist. Preserve soft lifecycle and historical records unless separately approved.
-3. **Global users and roles:** Which account types are searchable and which fields may be shown? Which role transitions are allowed? Who may create/grant/revoke `SUPER_ADMIN`, how is the first account bootstrapped, and what protects the last administrator and self-demotion?
-4. **Audit:** Confirm whether role and lifecycle mutations must be durably audited; specify actor/target/old/new/time/reason, retention/export, access controls and recovery expectations.
-5. **Security/session policy:** Confirm whether sensitive role mutations need reauthentication or MFA, and whether deactivation must revoke active access immediately (REST tokens and live sockets).
-
-No choice is assumed by this report. Stage 10.2 (and later stages requiring these decisions) must wait for approval of its specific scope.
+1. **Dashboard:** Show global canteen, counter, user, queue and order metrics from authoritative backend queries. Label order value as order value, never payments collected. Provide manual refresh and configurable polling; do not add real-time infrastructure unnecessarily.
+2. **Canteens:** List/search/filter/create/edit/activate/deactivate. Never permanently delete. Preserve history. Deactivation must reject with a conflict while active sessions or outstanding orders exist; no cascade or implicit order/session mutation.
+3. **Users and roles:** Paginated listing, search, role filtering and account status management with only necessary administrative fields. Never expose credentials, hashes, tokens or secrets. Preserve existing roles and resource isolation; no impersonation feature.
+4. **Super Admin provisioning:** Secure bootstrap with no hardcoded credentials; authorize privileged grants server-side; require recent authentication or an approved reauthentication mechanism for sensitive operations; prevent final active Super Admin removal/deactivation under concurrency; prevent privilege escalation; preserve transaction consistency.
+5. **Canteen administrator assignment:** Controlled assignment/revocation with current assignment checks, existing cross-worker revocation infrastructure, unrelated assignments and historical data preserved.
+6. **Audit:** Record privileged mutations, role changes, assignments, account status and canteen lifecycle changes with actor, action, target, timestamp and outcome. Ordinary application users cannot modify audit records. Do not record credentials, tokens or unnecessary sensitive data.
+7. **Sensitive sessions:** Revalidate permissions after privilege changes; revoke affected sessions/subscriptions as needed; enforce all authorization in backend.
+8. **Production deferral:** G19 target-specific deployment verification and workload-based capacity checks remain deferred to production release. G19 stays BLOCKED, not passed, and does not block Milestone 10 development closure.
 
 ## Verification-gate note
 
-The Stage 10.7 completion criteria in `MILESTONE_10.md` list G19 as a required pass. The approved project decision defers G19 target-specific checks to production release and keeps G19 blocked. These criteria conflict; resolve that conflict explicitly before Stage 10.7. This does not change G19's current blocked status or authorize production work.
+The user explicitly resolved the Stage 10.7 conflict: retain G19 deployment and capacity acceptance criteria for production release, but exclude target-specific G19 checks from Milestone 10 development completion. Keep G19 BLOCKED until a production target is approved and tested.
 
 ## Stage 10.1 outcome
 
-The source-backed capability, API/security, schema and dependency audit is prepared. No source edits or tests were needed for this read-only audit. **Stage 10.1 remains pending user review and approval of product/API scope.**
+The source-backed capability, API/security, schema and dependency audit is complete. The user reviewed and approved the product/API scope above and authorized all seven Milestone 10 stages. **Stage 10.1 is complete; Stage 10.2 is the next implementation stage.**

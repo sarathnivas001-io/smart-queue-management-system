@@ -73,3 +73,10 @@ When records conflict, preserve the conflict and evidence; do not choose an unsu
 - Backend tests are custom executable suites, not a pytest-discovered suite. Several read DATABASE_URL; inspect setup/cleanup and target before execution. A test name does not establish safety.
 
 The 48-suite / 1,212-check full pass is a historical baseline and does not replace results from the current 50-suite runner. Record exact commands, exit codes, counts, failures, warnings, skips, environment limits, and cleanup. Historical results must be sourced and labeled historical. Never overwrite/discard user work, reset, or push. Initialize Git only with explicit approval; the local baseline was authorized on 2026-11-30. Do not create a remote without separate approval. Report blockers and pending requirements with impact and what is needed next.
+
+
+## Milestone 10 authorization (2026-12-01)
+
+The user approved the product/API scope and authorized sequential implementation of Milestone 10 Stages 10.1?10.7. This specific authorization waives routine intermediate stage approvals only within the scope in `MILESTONE_10.md`, `STAGE_10_1_AUDIT.md`, and `DECISIONS.md`. Continue with internal stage checkpoints, targeted verification, local commits, and full regression at significant integration/final closure. Do not begin Milestone 11.
+
+G19 target-specific deployment verification and workload-based rate-limit capacity validation are deferred to production release; preserve G19 as BLOCKED and do not make these prerequisites for Milestone 10 development closure. Preserve the approved G15 indeterminate-impact disposition and all potentially affected records. The existing development-data, external-infrastructure, destructive-action, remote-Git, and secret-protection restrictions remain in force.

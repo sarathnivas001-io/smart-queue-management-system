@@ -64,7 +64,7 @@ Operator steps: (1) identify the former API process configuration and database/c
 
 ## Readiness separation (2026-12-01)
 
-- Milestone 10 development readiness is distinct from production release readiness. Current development blockers are G04/G06/G11 browser acceptance and G15 incident disposition. Do not treat production-only G18 capacity review or G19 target checks as Milestone 10 development approvals.
+- Milestone 10 development readiness is distinct from production release readiness. G04/G06/G11 browser acceptance is reported passed by the user. The user approved G15's indeterminate-impact disposition for development entry; the underlying operator incident remains open and all potentially affected records are preserved. Do not treat production-only G18 capacity review or G19 target checks as Milestone 10 development approvals.
 - Production release remains blocked: G19 target-specific acceptance is deferred, G18 capacity must be reviewed against measured workload, and target-specific backup/restore, TLS, secrets, security, health/logging and live checks must be completed.
 
 ## Current evidence decision (2026-12-01)
@@ -74,9 +74,10 @@ Operator steps: (1) identify the former API process configuration and database/c
 - Existing Gate 16 live run remains 19 assertions passed; it was not repeated. G10 status is reconciled to that evidence.
 - G18 deterministic policy suite now passes 8/8. Live outage verification returned 503/Retry-After 5 for login (3 consecutive attempts), authenticated reads, order creation and admin mutations. Live WebSocket outage refused the handshake HTTP 403 before acceptance; the deterministic test verifies the internal 1013 failure branch. Temporary Redis/API processes stopped; exactly two synthetic test users from the expanded probe were removed after confirming zero orders, and no other rows were changed.
 - The targeted live WebSocket security suite passed 16/16 against isolated API, test DB and Redis. Only its existing `InvalidStatusCode` deprecation warning was emitted.
-- Browser pipe is unavailable; no browser scenarios were submitted. Prior successful production build remains applicable because no frontend build inputs changed.
-- G15 remains PARTIAL pending operator evidence. No Milestone 10 work has started.
-- G19 remains BLOCKED and deferred to production release. Development readiness remains NOT READY pending G04/G06/G11 browser checks and G15 disposition.
+- User reported 26/26 manual browser checks passed: customer workflow 3/3, price reconfirmation 6/6, staff workflow 6/6, administrator CRUD 7/7, and authorization/isolation 4/4. Record as user-performed evidence; the agent could not independently observe the browser. The prior successful production build remains applicable because no frontend build inputs changed.
+- QA browser testing used a newly created `sqms_test_qa_20261201` database with synthetic accounts and fixtures. The database and resulting acceptance data are retained; no cleanup was performed. Task-owned QA API/frontend processes were stopped after the user reported completion.
+- G15's development-entry gate is PASS by user-approved indeterminate-impact disposition dated 2026-12-01. Current frontend/backend local configuration and the existence of candidate DB `sqms_db` are leads only; they do not prove the former port-8000 API used that database. The underlying incident remains open; no potentially affected data was queried or modified, and no cleanup/remediation is authorized.
+- G19 remains BLOCKED and deferred to production release. The user authorized Stage 10.1 after the pre-M10 prerequisites were satisfied; this does not authorize implementation of later stages.
 
 ## Consolidated pre-Milestone 10 authorization (2026-11-30)
 

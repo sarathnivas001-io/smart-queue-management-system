@@ -2,6 +2,12 @@
 
 This records verified workspace changes and checks, not reconstructed commits.
 
+## 2026-12-01 — User-performed browser acceptance
+
+- The user reported 26/26 isolated manual browser checks passed: customer workflow 3/3, price reconfirmation 6/6, staff workflow 6/6, administrator CRUD 7/7, and authorization/resource isolation 4/4. These are recorded as user-performed results; the agent could not independently capture the browser session.
+- G04, G06 and G11 are reconciled to PASS for the reported acceptance scope. The user approved G15's indeterminate-impact disposition for Milestone 10 entry; its underlying incident remains open and all potentially affected records remain preserved.
+- The isolated QA database and its acceptance records are retained. No existing database was cleaned or modified as part of this closure. G19 remains blocked and deferred to production release; Milestone 10 has not started.
+
 ## 2026-12-01 — Approved pre-Milestone 10 policy remediation and final verification
 
 - Updated `AGENTS.md` with task-scoped inspection, reuse of verified evidence, targeted-test/full-suite selection, bounded command timeouts, and concise checkpoint reporting while preserving all security and acceptance gates.

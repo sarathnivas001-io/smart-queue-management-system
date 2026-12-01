@@ -2,11 +2,12 @@ import logging
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.redis import redis_manager
 from app.models.audit import AuditLog
-from app.models.enums import UserRole
-from app.models.user import User
+from app.models.enums import StaffRole, UserRole
+from app.models.user import CanteenStaff, User
 
 logger = logging.getLogger(__name__)
 SUPER_ADMIN_GOVERNANCE_LOCK_ID = 1042716
@@ -33,6 +34,33 @@ async def active_super_admin_count(db: AsyncSession) -> int:
         )
     )
     return int(result.scalar_one())
+
+
+async def list_canteen_admin_assignments(
+    db: AsyncSession,
+    canteen_id: int,
+    page: int = 1,
+    size: int = 50,
+) -> tuple[list[CanteenStaff], int]:
+    filters = (
+        CanteenStaff.canteen_id == canteen_id,
+        CanteenStaff.counter_id.is_(None),
+        CanteenStaff.staff_role == StaffRole.MANAGER,
+        User.role == UserRole.CANTEEN_ADMIN,
+    )
+    count_stmt = select(func.count(CanteenStaff.id)).join(User, User.id == CanteenStaff.user_id).where(*filters)
+    total = int((await db.execute(count_stmt)).scalar_one())
+    stmt = (
+        select(CanteenStaff)
+        .join(User, User.id == CanteenStaff.user_id)
+        .options(selectinload(CanteenStaff.user))
+        .where(*filters)
+        .order_by(CanteenStaff.id)
+        .offset((page - 1) * size)
+        .limit(size)
+    )
+    items = list((await db.execute(stmt)).scalars().all())
+    return items, total
 
 
 async def change_user_role(

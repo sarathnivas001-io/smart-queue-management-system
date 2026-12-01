@@ -25,6 +25,13 @@ This records verified workspace changes and checks, not reconstructed commits.
 - Targeted governance checks passed 6/6. Python compilation, 35-path OpenAPI inspection, Alembic offline SQL generation, and `git diff --check` passed. No live migration, existing database, or development service was changed.
 - Standard regression runner now contains 55 suites (48 backend, 7 frontend); the historical 50-suite, 1,233-check pass remains unchanged.
 
+## 2026-12-01 — Stage 10.5 canteen administrator assignment
+
+- Added Super Admin canteen administrator listing, assignment, revocation and restoration using existing canteen-wide `MANAGER` assignments. Only active global `CANTEEN_ADMIN` accounts can hold an active assignment; no new schema or dependency was added.
+- Added same-transaction audit records for assignment create/reactivate/update and used the existing cross-worker `assignment.revoked` event. The shared staff mutation routes now also enforce five-minute recent authentication for Super Admin actors, closing a bypass around the dedicated assignment endpoints.
+- Added a paginated frontend workflow and route. Targeted backend checks passed 4/4, including fresh/stale/mismatched authentication, assignment audit, revocation publication and target-role validation. The frontend assignment contract passed. Python compilation passed; `app.openapi()` exposes 37 paths and `docs/API_CONTRACT.md` now records them.
+- Browser acceptance and live PostgreSQL/Redis integration checks were not run; they remain for Stage 10.7. The current runner contains 57 suites (49 backend, 8 frontend); no full regression or build was repeated at this stage.
+
 ## 2026-12-01 — Stage 10.1 audit prepared for review
 
 - Prepared `STAGE_10_1_AUDIT.md` from the existing Super Admin frontend shell, backend routes/security dependencies, models/migrations, API contract and reusable service/UI patterns. The audit found no Super Admin global user-management API and no persisted audit-log model in the inspected backend paths.

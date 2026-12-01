@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { createCanteen, listCanteens, updateCanteen } from '../../services/canteenService.js';
 
@@ -202,6 +203,7 @@ export default function SuperAdminCanteens() {
                     <td>{timeField(canteen.opening_time) || '—'} – {timeField(canteen.closing_time) || '—'}</td>
                     <td className="flex flex-wrap gap-2 py-3">
                       <button type="button" className="btn btn-subtle btn-sm" onClick={() => startEdit(canteen)}>Edit</button>
+                      <Link className="btn btn-subtle btn-sm" to={`/super-admin/canteens/${canteen.id}/administrators`}>Administrators</Link>
                       {canteen.is_active && deactivateId === canteen.id ? (
                         <>
                           <span className="text-xs text-muted">Requires no active sessions or outstanding orders.</span>

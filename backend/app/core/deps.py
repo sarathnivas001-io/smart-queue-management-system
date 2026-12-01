@@ -1,6 +1,7 @@
 """SQMS Authentication and Role-Based Access Control (RBAC) dependencies."""
 
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from typing import Any, Callable, Coroutine
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
@@ -21,6 +22,27 @@ oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/api/v1/auth/login",
     auto_error=True,
 )
+
+RECENT_AUTH_MAX_AGE_SECONDS = 300
+
+
+def require_recent_authentication(token: str, user_id: int, max_age_seconds: int = RECENT_AUTH_MAX_AGE_SECONDS) -> None:
+    """Reject sensitive actions unless the bearer token represents a recent sign-in."""
+    try:
+        claims = decode_access_token(token)
+        subject = int(claims.get("sub", ""))
+        issued_at = int(claims.get("iat", 0))
+    except (JWTError, TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token.") from None
+
+    now = int(datetime.now(timezone.utc).timestamp())
+    if subject != user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication subject mismatch.")
+    if issued_at <= 0 or issued_at > now or now - issued_at > max_age_seconds:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Recent authentication is required. Sign in again before this operation.",
+        )
 
 
 async def get_current_user(

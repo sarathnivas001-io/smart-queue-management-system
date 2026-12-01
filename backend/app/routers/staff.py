@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import require_canteen_staff
+from app.core.deps import oauth2_scheme, require_canteen_staff, require_recent_authentication
 from app.database import get_db
 from app.models.enums import StaffRole, UserRole
 from app.models.user import CanteenStaff, User
@@ -54,6 +54,7 @@ async def create_staff_assignment_endpoint(
     canteen_id: int,
     staff_in: StaffAssignmentCreate,
     db: AsyncSession = Depends(get_db),
+    token: str = Depends(oauth2_scheme),
     current_user: User = Depends(
         require_canteen_staff(
             allowed_roles=[UserRole.SUPER_ADMIN, UserRole.CANTEEN_ADMIN],
@@ -62,6 +63,8 @@ async def create_staff_assignment_endpoint(
         )
     ),
 ) -> StaffAssignmentResponse:
+    if current_user.role == UserRole.SUPER_ADMIN:
+        require_recent_authentication(token, current_user.id)
     try:
         created = await create_staff_assignment(db, canteen_id, staff_in, actor=current_user)
         full_assignment = await get_staff_assignment(db, canteen_id, created.id)
@@ -247,6 +250,7 @@ async def update_staff_assignment_endpoint(
     assignment_id: int,
     staff_in: StaffAssignmentUpdate,
     db: AsyncSession = Depends(get_db),
+    token: str = Depends(oauth2_scheme),
     current_user: User = Depends(
         require_canteen_staff(
             allowed_roles=[UserRole.SUPER_ADMIN, UserRole.CANTEEN_ADMIN],
@@ -255,6 +259,8 @@ async def update_staff_assignment_endpoint(
         )
     ),
 ) -> StaffAssignmentResponse:
+    if current_user.role == UserRole.SUPER_ADMIN:
+        require_recent_authentication(token, current_user.id)
     assignment = await get_staff_assignment(db, canteen_id=canteen_id, assignment_id=assignment_id)
     if assignment is None:
         raise HTTPException(

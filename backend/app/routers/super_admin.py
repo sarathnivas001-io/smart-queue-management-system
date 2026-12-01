@@ -1,20 +1,18 @@
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from jose import JWTError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import oauth2_scheme, require_roles
-from app.core.security import decode_access_token
+from app.core.deps import oauth2_scheme, require_recent_authentication, require_roles
 from app.database import get_db
 from app.models.audit import AuditLog
 from app.models.canteen import Canteen, Counter
-from app.models.enums import OrderStatus, SessionStatus, UserRole
+from app.models.enums import OrderStatus, SessionStatus, StaffRole, UserRole
 from app.models.order import Order
 from app.models.session import ServiceSession
-from app.models.user import User
+from app.models.user import CanteenStaff, User
 from app.schemas.common import PaginatedResponse
 from app.schemas.super_admin import (
     DashboardOrderCounts,
@@ -24,35 +22,36 @@ from app.schemas.super_admin import (
     RoleCounts,
     SuperAdminDashboardResponse,
 )
-from app.schemas.super_admin_governance import AuditLogResponse, GlobalUserSummary, UserRoleUpdate
+from app.schemas.super_admin_governance import (
+    AuditLogResponse,
+    CanteenAdminAssignmentCreate,
+    CanteenAdminAssignmentResponse,
+    CanteenAdminAssignmentUpdate,
+    GlobalUserSummary,
+    UserRoleUpdate,
+)
+from app.schemas.staff import StaffAssignmentCreate, StaffAssignmentUpdate
 from app.services.super_admin_governance import (
     FinalActiveSuperAdminError,
     GlobalUserNotFoundError,
     change_user_role,
+    list_canteen_admin_assignments,
+)
+from app.services.canteen_service import get_canteen_by_id
+from app.services.staff_service import (
+    InvalidStaffAssignmentError,
+    StaffAssignmentAlreadyExistsError,
+    create_staff_assignment,
+    get_staff_assignment,
+    update_staff_assignment,
 )
 
 router = APIRouter()
-RECENT_AUTH_MAX_AGE_SECONDS = 300
-
-
 async def require_recent_super_admin(
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
     token: str = Depends(oauth2_scheme),
 ) -> User:
-    try:
-        claims = decode_access_token(token)
-        subject = int(claims.get("sub", ""))
-        issued_at = int(claims.get("iat", 0))
-    except (JWTError, TypeError, ValueError):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token.") from None
-    now = int(datetime.now(timezone.utc).timestamp())
-    if subject != current_user.id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication subject mismatch.")
-    if issued_at <= 0 or issued_at > now or now - issued_at > RECENT_AUTH_MAX_AGE_SECONDS:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Recent authentication is required. Sign in again before this operation.",
-        )
+    require_recent_authentication(token, current_user.id)
     return current_user
 
 _WINDOWS = {
@@ -200,3 +199,106 @@ async def list_privileged_audit_events(
     )
     items = [AuditLogResponse.model_validate(row) for row in result.scalars().all()]
     return PaginatedResponse.create(items=items, total=total, page=page, size=size)
+
+
+@router.get(
+    "/canteens/{canteen_id}/administrators",
+    response_model=PaginatedResponse[CanteenAdminAssignmentResponse],
+)
+async def list_canteen_administrators(
+    canteen_id: int,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
+) -> PaginatedResponse[CanteenAdminAssignmentResponse]:
+    if await get_canteen_by_id(db, canteen_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canteen not found.")
+    items, total = await list_canteen_admin_assignments(db, canteen_id, page, size)
+    responses = [CanteenAdminAssignmentResponse.from_entity(item) for item in items]
+    return PaginatedResponse.create(items=responses, total=total, page=page, size=size)
+
+
+@router.post(
+    "/canteens/{canteen_id}/administrators",
+    response_model=CanteenAdminAssignmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def assign_canteen_administrator(
+    canteen_id: int,
+    assignment_in: CanteenAdminAssignmentCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_recent_super_admin),
+) -> CanteenAdminAssignmentResponse:
+    if await get_canteen_by_id(db, canteen_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canteen not found.")
+    target = (
+        await db.execute(
+            select(User)
+            .where(User.id == assignment_in.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    if target.role != UserRole.CANTEEN_ADMIN or not target.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only active CANTEEN_ADMIN accounts can receive a canteen administrator assignment.",
+        )
+    try:
+        created = await create_staff_assignment(
+            db,
+            canteen_id,
+            StaffAssignmentCreate(user_id=target.id, counter_id=None, staff_role=StaffRole.MANAGER),
+            actor=current_user,
+        )
+    except StaffAssignmentAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+    except InvalidStaffAssignmentError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
+    full = await get_staff_assignment(db, canteen_id, created.id)
+    return CanteenAdminAssignmentResponse.from_entity(full or created)
+
+
+@router.patch(
+    "/canteens/{canteen_id}/administrators/{assignment_id}",
+    response_model=CanteenAdminAssignmentResponse,
+)
+async def update_canteen_administrator_assignment(
+    canteen_id: int,
+    assignment_id: int,
+    assignment_update: CanteenAdminAssignmentUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_recent_super_admin),
+) -> CanteenAdminAssignmentResponse:
+    assignment = await get_staff_assignment(db, canteen_id, assignment_id)
+    if assignment is None or assignment.counter_id is not None or assignment.staff_role != StaffRole.MANAGER:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canteen administrator assignment not found.")
+    target = (
+        await db.execute(
+            select(User)
+            .where(User.id == assignment.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assigned user not found.")
+    if assignment_update.is_active and (target.role != UserRole.CANTEEN_ADMIN or not target.is_active):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only active CANTEEN_ADMIN accounts can have an active canteen administrator assignment.",
+        )
+    try:
+        updated = await update_staff_assignment(
+            db,
+            assignment,
+            StaffAssignmentUpdate(is_active=assignment_update.is_active),
+            actor=current_user,
+        )
+    except StaffAssignmentAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+    full = await get_staff_assignment(db, canteen_id, updated.id)
+    return CanteenAdminAssignmentResponse.from_entity(full or updated)

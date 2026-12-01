@@ -237,6 +237,13 @@ The Redis-backed sliding-window limits below are configurable and shared across 
   - Allowed: `SUPER_ADMIN` only. Read-only, newest-first pagination (size 1–100). No API mutation or deletion route exists for audit records.
 - First-account bootstrap is an operator-run `backend/scripts/bootstrap_super_admin.py` command. It requires the one-time `SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP=true` environment opt-in, interactive password entry for a new account, typed confirmation, and zero existing active Super Admin accounts. It serializes with role changes and stores an audit record. Never pass the password in command arguments or logs.
 
+### Super Admin canteen administrator assignment (Milestone 10.5)
+
+- `GET /api/v1/super-admin/canteens/{canteen_id}/administrators?page=1&size=50` lists only canteen-wide `MANAGER` assignments for global `CANTEEN_ADMIN` accounts. The response contains assignment/canteen/user IDs, name, email, account and assignment status, and timestamps.
+- `POST /api/v1/super-admin/canteens/{canteen_id}/administrators` accepts `{ "user_id": 123 }`. It requires a Super Admin access token issued within the previous 300 seconds and accepts only an active global `CANTEEN_ADMIN` account.
+- `PATCH /api/v1/super-admin/canteens/{canteen_id}/administrators/{assignment_id}` accepts `{ "is_active": true|false }`, is scoped to that canteen's canteen-wide `MANAGER` assignment, and also requires recent authentication. Reactivation requires the assigned account to remain active and have global role `CANTEEN_ADMIN`.
+- The dedicated routes call the existing staff-assignment service. Create/reactivation/revocation audit events are written with the assignment mutation. Revocation uses the existing `assignment.revoked` Redis Pub/Sub event; recipients revalidate database-backed scope. The shared `/canteens/{canteen_id}/staff` create/update routes also require recent authentication when the actor is `SUPER_ADMIN`, so the general routes cannot bypass the sensitive-operation requirement. Assigned CANTEEN_ADMIN Manager operations retain existing behavior.
+
 Limited HTTP requests return **429** with `Retry-After`. If Redis enforcement is unavailable, applicable HTTP requests fail closed with **503** and `Retry-After: 5`; the WebSocket application requests a **1013** close before acceptance, which the current ASGI transport exposes as an HTTP 403 handshake refusal. Forwarded IP information is honored only when the direct peer belongs to `TRUSTED_PROXY_IPS`; otherwise the direct peer address is used. Redis keys contain hashed identity components. Repeating an order request with the same authenticated user and idempotency key does not consume an additional order slot; normal idempotency fingerprint and ownership checks still apply. Rate-limit defaults are initial policy values and have not been capacity-certified against measured peak traffic.
 
 ### OpenAPI route inventory
@@ -274,6 +281,8 @@ This inventory is checked against `app.openapi()` from `backend/app/main.py`. Pa
 | GET | `/api/v1/super-admin/dashboard` | Super Admin aggregate dashboard |
 | PATCH | `/api/v1/super-admin/users/{user_id}/role` | Reauthenticated global role change |
 | GET | `/api/v1/super-admin/audit` | Read-only privileged audit listing |
+| GET, POST | `/api/v1/super-admin/canteens/{canteen_id}/administrators` | List / assign canteen administrators |
+| PATCH | `/api/v1/super-admin/canteens/{canteen_id}/administrators/{assignment_id}` | Revoke / restore canteen administrator assignment |
 | POST | `/api/v1/ws/ticket` | Issue WebSocket ticket |
 | GET | `/` | API welcome |
 | GET | `/health` | Process health |

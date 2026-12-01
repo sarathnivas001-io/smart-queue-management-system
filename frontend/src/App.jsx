@@ -40,6 +40,7 @@ import SessionManagement from './pages/admin/SessionManagement.jsx';
 import AdminPlaceholder from './pages/admin/AdminPlaceholder.jsx';
 import SuperAdminHome from './pages/super-admin/SuperAdminHome.jsx';
 import SuperAdminCanteens from './pages/super-admin/SuperAdminCanteens.jsx';
+import SuperAdminCanteenAdmins from './pages/super-admin/SuperAdminCanteenAdmins.jsx';
 
 export default function App() {
   return (
@@ -150,6 +151,7 @@ export default function App() {
             >
               <Route index element={<SuperAdminHome />} />
               <Route path="canteens" element={<SuperAdminCanteens />} />
+              <Route path="canteens/:canteenId/administrators" element={<SuperAdminCanteenAdmins />} />
               <Route path="users" element={<SuperAdminHome />} />
               <Route path="*" element={<SuperAdminHome />} />
             </Route>

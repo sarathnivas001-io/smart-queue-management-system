@@ -7,12 +7,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.canteen import Counter
+from app.models.audit import AuditLog
 from app.models.enums import StaffRole, UserRole
 from app.models.user import CanteenStaff, User
 from app.core.redis import redis_manager
 from app.schemas.staff import StaffAssignmentCreate, StaffAssignmentUpdate
 
 logger = logging.getLogger(__name__)
+
+
+def _assignment_audit(actor: User, assignment: CanteenStaff, action: str, old_scope: dict | None = None) -> AuditLog:
+    details = {
+        "canteen_id": assignment.canteen_id,
+        "user_id": assignment.user_id,
+        "counter_id": assignment.counter_id,
+        "staff_role": assignment.staff_role.value,
+        "is_active": assignment.is_active,
+    }
+    if old_scope is not None:
+        details = {"old": old_scope, "new": details}
+    return AuditLog(
+        actor_user_id=actor.id,
+        actor_label=f"user:{actor.id}",
+        action=action,
+        target_type="canteen_staff_assignment",
+        target_id=str(assignment.id),
+        outcome="success",
+        details=details,
+    )
 
 
 class StaffAssignmentAlreadyExistsError(Exception):
@@ -54,7 +76,12 @@ async def create_staff_assignment(
         raise UnauthorizedRoleAssignmentError("Only SUPER_ADMIN can create or assign a MANAGER role.")
 
     # 2. Validate target user
-    user_stmt = select(User).where(User.id == staff_in.user_id)
+    user_stmt = (
+        select(User)
+        .where(User.id == staff_in.user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     target_user = (await db.execute(user_stmt)).scalar_one_or_none()
     if target_user is None:
         raise InvalidStaffAssignmentError(f"User with ID {staff_in.user_id} not found.", status_code=404)
@@ -106,9 +133,17 @@ async def create_staff_assignment(
             raise UnauthorizedRoleAssignmentError(
                 "Only SUPER_ADMIN can reactivate or modify an existing MANAGER assignment."
             )
+        old_scope = {
+            "canteen_id": existing.canteen_id,
+            "user_id": existing.user_id,
+            "counter_id": existing.counter_id,
+            "staff_role": existing.staff_role.value,
+            "is_active": existing.is_active,
+        }
         existing.is_active = True
         existing.staff_role = staff_in.staff_role
         try:
+            db.add(_assignment_audit(actor, existing, "assignment.reactivated", old_scope))
             await db.commit()
             await db.refresh(existing)
             return existing
@@ -128,6 +163,8 @@ async def create_staff_assignment(
     db.add(assignment)
 
     try:
+        await db.flush()
+        db.add(_assignment_audit(actor, assignment, "assignment.created"))
         await db.commit()
         await db.refresh(assignment)
         return assignment
@@ -276,6 +313,21 @@ async def update_staff_assignment(
         assignment.is_active = staff_in.is_active
 
     try:
+        new_scope = (assignment.canteen_id, assignment.counter_id, assignment.staff_role, assignment.is_active)
+        if new_scope != original_scope:
+            db.add(
+                _assignment_audit(
+                    actor,
+                    assignment,
+                    "assignment.updated",
+                    {
+                        "canteen_id": original_scope[0],
+                        "counter_id": original_scope[1],
+                        "staff_role": original_scope[2].value,
+                        "is_active": original_scope[3],
+                    },
+                )
+            )
         await db.commit()
         await db.refresh(assignment)
         new_scope = (assignment.canteen_id, assignment.counter_id, assignment.staff_role, assignment.is_active)

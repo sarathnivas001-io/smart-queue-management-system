@@ -8,8 +8,8 @@ Implements Phase 7 (Tasks 19 & 20):
 - Task 20: Concurrent Menu Changes & Order Placement:
   - Item price update before order creation -> new price applied authoritatively.
   - Item price update after order creation -> historical order retains original price snapshot.
-  - Unavailable item ordering -> rejected with HTTP 400/404.
-  - Deactivated category ordering -> rejected with HTTP 400/404.
+  - Unavailable item ordering -> rejected with HTTP 409 and current availability information.
+  - Deactivated category ordering -> rejected with HTTP 409 and current availability information.
   - Deactivated counter ordering -> rejected with HTTP 404.
   - Deactivated canteen ordering -> rejected with HTTP 404.
   - Cross-counter menu item ordering -> rejected with HTTP 400.
@@ -19,6 +19,7 @@ import asyncio
 from datetime import datetime, timezone, time as dt_time
 from decimal import Decimal
 import json
+from test_support.order_confirmation import attach_confirmed_prices
 import os
 import sys
 import time
@@ -38,7 +39,8 @@ from app.models.order import Order, OrderItem
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 
-API_BASE = "http://127.0.0.1:8000/api/v1"
+from test_support.safety import require_isolated_test_api_base
+API_BASE = require_isolated_test_api_base()
 passed = 0
 failed = 0
 
@@ -61,6 +63,8 @@ def api_request(method, path, data=None, token=None, headers=None):
     if headers:
         req_headers.update(headers)
 
+    if data is not None and method.upper() == "POST" and path.rstrip("/").endswith("/orders"):
+        data = attach_confirmed_prices(data)
     body = json.dumps(data).encode("utf-8") if data is not None else None
     req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
 
@@ -282,7 +286,7 @@ async def run_order_mutation_integrity():
         token=t_cust,
         headers={"Idempotency-Key": idemp_unavail},
     )
-    assert_test(code in (400, 404), f"Ordering unavailable menu item rejected (HTTP {code})")
+    assert_test(code == 409 and rej_unavail.get("detail", {}).get("code") == "ITEM_UNAVAILABLE", f"Unavailable menu item returns structured 409 (HTTP {code})")
 
     # 2. Ordering an item belonging to an inactive category is rejected
     idemp_inact_cat = f"idemp_inact_cat_{ts}"
@@ -293,7 +297,7 @@ async def run_order_mutation_integrity():
         token=t_cust,
         headers={"Idempotency-Key": idemp_inact_cat},
     )
-    assert_test(code in (400, 404), f"Ordering item with inactive category rejected (HTTP {code})")
+    assert_test(code == 409 and rej_inact_cat.get("detail", {}).get("code") == "ITEM_UNAVAILABLE", f"Inactive category returns structured 409 (HTTP {code})")
 
     # 3. Cross-counter menu item mismatch: Item 3 belongs to Counter 2, but order is for Counter 1 session
     idemp_cross = f"idemp_cross_ctr_{ts}"

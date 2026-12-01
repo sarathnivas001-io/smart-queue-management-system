@@ -1,37 +1,42 @@
 # SQMS Progress Record
 
-**Record date:** 2026-11-30 (Asia/Kolkata)
+**Record date:** 2026-12-01 (Asia/Kolkata)
 
-**Authority:** Current evidence-backed checkpoint; earlier records are historical.
+**Authority:** Current pre-Milestone 10 checkpoint; see `VERIFICATION_GATES.md` and `PRE_MILESTONE_10_REPORT.md` for evidence and limitations.
 
 ## Current checkpoint
 
-- Development remains at Milestone 9, Stage 9.10.7. Only pre-Milestone 10 remediation and verification has been performed; Milestone 10 feature work has not started.
-- The order confirmation reads canonical API `unit_price` and `subtotal` fields. The admin menu page now calls the existing paginated `listCounters` service. Order tracking now searches every paginated canteen/counter and uses the paginated active-session endpoint to avoid expected 404 responses.
-- `docs/API_CONTRACT.md` now inventories all 31 HTTP OpenAPI paths and reflects the actual queue route, staff candidate query, paginated category response, WebSocket ticket route, and `/staff/orders` route.
-- Final verified application changes were committed locally as `c40bb00` (`Close approved pre-Milestone 10 verification`), directly after the prior checkpoint. The browser token-expiry follow-up is recorded in the current report and gate ledger. No Git remote is configured.
-- Regression and browser checks used isolated PostgreSQL `sqms_test_codex_20261130`. Development DB `sqms_db` was not accessed or modified.
+- Development remains at Milestone 9, Stage 9.10.7. Pre-M10 policy remediation is implemented locally; Milestone 10 feature work has not started.
+- Current committed base is `1847c07`; approved changes are in the worktree pending final review/commit.
+- G09 checkout now sends customer-confirmed unit prices, rejects changed prices or unavailable items with structured 409 responses, locks menu/category rows in deterministic ID order, and preserves one-transaction token/order/item snapshot creation and idempotent replay.
+- G10 assignment changes publish post-commit invalidation; local/cross-worker handlers close user sockets; staff event delivery and reconnect check database assignment scope.
+- G18 adds shared Redis sliding-window limits and the approved defaults, 429/Retry-After, fail-closed HTTP 503, trusted-proxy identity handling, hashed Redis key components, WebSocket refusal, and allowance for same-key order retries. Token refresh remains dormant because no route exists.
+- API contract and regression safety checks now reflect the current implementation. The standard runner contains 50 suites (45 backend and 5 frontend); all API suites require an explicit credential-free loopback URL on a non-default port and test-named database.
+- `AGENTS.md` now requires task-scoped inspection, reuse of unchanged verified context, targeted tests per change, full suites only at closure/significant integration/explicit request, relevant browser/live Redis verification, bounded commands, and concise milestone documentation. Security and acceptance criteria remain mandatory.
 
-## Verification completed
+## Verification completed in this closure
 
-- Full `backend/run_all_tests.py`: exit 0; 48/48 suites; 1,212 checks passed; 0 failed; 97.0 seconds. It included 44 backend scripts and four frontend utility/contract suites.
-- Focused customer queue lookup regression: 7/7 checks; focused admin menu service contract regression: 3/3 checks.
-- Final `npm.cmd run build -- --outDir .build-check` from `frontend/`: exit 0; 100 modules transformed. Output JS is 516.14 kB and Vite retains its >500 kB chunk warning.
-- Gate 11 browser acceptance in Brave at 390×844 included customer discovery, menu/cart, order confirmation, tracking, cancellation, mobile layout, staff queue advancement and order preparation/ready transitions, admin overview and management pages, role-protected routes, and live WebSocket status. Post-fix order amounts were ₹25.00 unit, ₹25.00 subtotal, and ₹25.00 total. The latest tracking lookup found the correct canteen and showed serving token #1 with one waiting order. After refresh the browser console had no error badge; the initial repeated 404s no longer occurred.
-- Gate 11 token expiry follow-up: authenticated against the isolated test API configured for a one-minute token lifetime, waited past expiry, and reloaded the protected order route. The browser cleared the invalid token and redirected to /login. The API used port 8001 because port 8000 belonged to an unattributed pre-existing server, which was left untouched. No administrator CRUD submission was made.
-- Gate 16 live harness ran two Uvicorn worker processes against standalone loopback Memurai `127.0.0.1:16437`, logical DB 14, and the isolated test DB. Cross-worker order events in both directions, audience isolation, no duplicate delivery, scoped recovery after forced Pub/Sub disconnect, REST reconciliation, cross-worker ticket replay rejection, invalid/expired ticket rejection, and deactivated-user ticket rejection all passed. A first attempt shared Redis logical DB 15 with the browser API subscriber and timed out at subscriber isolation; rerunning on DB 14, isolated from the API process, passed all assertions.
-- Memurai `CONFIG GET save` was empty and `appendonly` was `no`; its data directory was in a dedicated temp folder. The installed Memurai service remained Stopped/Automatic. Windows Installer 1603/1730 remained tied to the pre-existing product's administrator ownership; no reinstall, service, config, or data changes were made.
-- Local runtime returned healthy application and database checks. CORS preflight for `http://127.0.0.1:3000` returned 200 with that origin; `https://unconfigured.invalid` returned 400 with no allow-origin header.
-- OpenAPI inventory check found 31/31 HTTP paths named verbatim in the contract. Client-call scan found no missing `canteenService` or `orderService` methods after the admin menu correction. `git diff --check` and harness `py_compile` are recorded with the final commit review.
+- `python backend/run_all_tests.py`: exit 1; **47/50 suites**; **1,207 passed checks, 12 failed checks**; 106.1 seconds. The three failing suites are `test_stage9_9_gap_closure.py` (5 live Pub/Sub event assertions), `test_stage9_10_staff_permission_lifecycle.py` (4 live WebSocket event assertions), and `test_stage9_10_websocket_security.py` (3 live event/isolation assertions). Their REST checks pass. Redis was unavailable and the user explicitly chose to skip live Redis verification; failures remain visible.
+- Deterministic `backend/test_stage10_rate_limit_policy.py`: 7/7 checks passed using fake Redis, including exact thresholds, atomic concurrent buckets, idempotent retry quota behavior, proxy trust, fail-closed outage response, and unsafe production config rejection.
+- Frontend regressions in the full run: pagination 19/19, order amount 5/5, admin menu contract 3/3, tracking lookup 7/7, order-price confirmation 4/4.
+- Production build `npm.cmd run build -- --outDir .build-pre-m10-closure`: exit 0; 100 modules transformed; 516.95 kB minified JS chunk warning. The sandboxed first attempt was denied access to Vite/esbuild files; the user approved the elevated retry, which succeeded.
+- Browser availability check: browser access host unavailable; Brave showed only New Tab. No authenticated test session or CRUD submission was available. Earlier Nov 30 browser evidence remains historical and does not verify the G09 changes.
+- The current Gate 16 live harness was not run after adding G10/G18 assertions because the user chose “Skip live Redis verification.” The earlier successful 2-worker Gate 16 result remains historical, predating these assertions.
+- The current run's owned test API on `127.0.0.1:18101` was stopped after verification. Existing Memurai service/data were not modified.
 
-## Remaining requirements
+## Data-safety finding
 
-1. Gate 11 is partial: browser token expiry now clears the session and redirects to login, but administrator CRUD mutations were not submitted in the browser. Backend regression covers the corresponding server paths.
-2. G09 policy is approved; implementation gap: checkout does not send a confirmed unit price and the backend does not lock/read menu and category availability against concurrent changes. The approved atomic order/token/snapshot/idempotency guarantees must remain intact.
-3. G10 policy is approved; REST authorization already re-reads active assignment rows on each request and event publishing recomputes staff recipients, but assignment updates emit no cross-worker invalidation for already-open WebSockets and a stale-recipient event race is not covered.
-4. G18 policy is approved, but no shared rate limiter exists. Token refresh has no route in the current API contract; its limit is dormant until such a route is added.
-5. G19 production specification is prepared in docs/PRODUCTION_READINESS.md. Local source controls still need audit/validation, and a real deployment target is intentionally absent; G19 cannot pass until the user approves a target and required live checks. Source defaults have `REDIS_SINGLE_USE_TICKETS=False` and `REDIS_TICKET_FAIL_CLOSED=False`; the browser stores its bearer token in `sessionStorage`.
+An earlier attempt before the runner guard was added sent regression HTTP requests to a pre-existing API on `127.0.0.1:8000`. That service's database target was not established; those requests may have changed application data. No cleanup, reset, or further request was made against that service. This means we cannot assert that the development database was untouched across the entire work period. G15 is partial pending operator review of the pre-existing API/database. The later current full run used only `sqms_test_codex_20261130` and port 18101.
+
+## Remaining mandatory prerequisites
+
+1. Live isolated Redis verification of Gate 16, G10 cross-worker revocation/race semantics, and G18 shared quotas/outage handling.
+2. Full regression rerun with working isolated Redis and resolution of any residual failures.
+3. Browser sign-in/access restored for actual customer/staff workflows and administrator CRUD submissions, including post-G09 price conflict and reconfirmation.
+4. Operator review of the pre-existing port-8000 service/database due to the isolated-runner incident above.
+5. Peak-hour traffic/load review of the initial G18 limits; no observed production traffic or capacity data is available.
+6. G19 production target approval and target-specific TLS, backup/restore, capacity, and live security verification. No external or public deployment is authorized.
 
 ## Readiness
 
-**NOT READY** for Milestone 10. No verification gate was bypassed. The mandatory remaining policy/runtime and browser criteria are listed above and in `VERIFICATION_GATES.md`; do not start Milestone 10 until they are satisfied and separately approved.
+**NOT READY** for Milestone 10. The policy source changes are present and substantial deterministic coverage passes, but live Redis, browser acceptance, a clean complete regression, and data-isolation review remain open. No Milestone 10 implementation has started. No remote Git operations were performed.

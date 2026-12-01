@@ -42,6 +42,7 @@ SUPPORTED_EVENT_TYPES: set[str] = {
     "worker.fanout",
     "dual.worker.test",
     "perf.test",
+    "assignment.revoked",
 }
 
 
@@ -366,6 +367,7 @@ class RedisManager:
         event_type = data.get("event_type")
         recipient_user_ids = data.get("recipient_user_ids")
         payload = data.get("payload")
+        staff_scope = data.get("staff_scope")
 
         if (
             not event_id
@@ -382,6 +384,25 @@ class RedisManager:
                 event_type,
                 event_id,
             )
+            return
+
+        if event_type == "assignment.revoked":
+            for uid in recipient_user_ids:
+                try:
+                    close_user = getattr(self._conn_mgr, "disconnect_user", None)
+                    if close_user is not None:
+                        await close_user(int(uid), code=1008, reason="Staff assignment changed")
+                except (ValueError, TypeError):
+                    continue
+            self.record_event(str(event_id))
+            return
+
+        if staff_scope is not None and (
+            not isinstance(staff_scope, dict)
+            or not isinstance(staff_scope.get("canteen_id"), int)
+            or not isinstance(staff_scope.get("counter_id"), int)
+        ):
+            logger.warning("Rejected malformed staff scope on event_id=%s", event_id)
             return
 
         # Deduplication check: suppress duplicates on this local worker
@@ -401,6 +422,10 @@ class RedisManager:
             try:
                 uid_int = int(uid)
                 if self._conn_mgr.is_user_connected(uid_int):
+                    if staff_scope is not None and not await self._staff_user_is_authorized(
+                        uid_int, staff_scope["canteen_id"], staff_scope["counter_id"]
+                    ):
+                        continue
                     await self._conn_mgr.send_personal_message(payload, uid_int)
                     delivered_count += 1
             except (ValueError, TypeError):
@@ -421,11 +446,44 @@ class RedisManager:
                 delivered_count,
             )
 
+    @staticmethod
+    async def _staff_user_is_authorized(user_id: int, canteen_id: int, counter_id: int) -> bool:
+        """Recheck staff scope at delivery time, so stale recipient lists cannot leak events."""
+        try:
+            from sqlalchemy import or_, select
+            from app.database import AsyncSessionLocal
+            from app.models.enums import StaffRole, UserRole
+            from app.models.user import CanteenStaff, User
+
+            async with AsyncSessionLocal() as db:
+                user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+                if user is None or not user.is_active:
+                    return False
+                if user.role == UserRole.SUPER_ADMIN:
+                    return True
+                assignment = (
+                    await db.execute(
+                        select(CanteenStaff.id).where(
+                            CanteenStaff.user_id == user_id,
+                            CanteenStaff.canteen_id == canteen_id,
+                            CanteenStaff.is_active.is_(True),
+                            or_(CanteenStaff.counter_id.is_(None), CanteenStaff.counter_id == counter_id),
+                            (CanteenStaff.staff_role == StaffRole.MANAGER)
+                            if user.role == UserRole.CANTEEN_ADMIN else True,
+                        ).limit(1)
+                    )
+                ).scalar_one_or_none()
+                return assignment is not None and user.role in (UserRole.STAFF, UserRole.CANTEEN_ADMIN)
+        except Exception as exc:
+            logger.error("Staff event authorization recheck failed: %s", type(exc).__name__)
+            return False
+
     async def publish_event(
         self,
         event_type: str,
         recipient_user_ids: Sequence[int],
         payload: dict[str, Any],
+        staff_scope: tuple[int, int] | None = None,
     ) -> str | None:
         """
         Publishes a recipient-aware event envelope to the Redis broadcast channel.
@@ -440,6 +498,8 @@ class RedisManager:
             "payload": payload,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+        if staff_scope is not None:
+            envelope["staff_scope"] = {"canteen_id": int(staff_scope[0]), "counter_id": int(staff_scope[1])}
 
         # If connected to Redis, publish over Pub/Sub
         if self._is_connected and self._client is not None:
@@ -472,9 +532,21 @@ class RedisManager:
             len(recipient_user_ids),
         )
         self.record_event(event_id)
+        if event_type == "assignment.revoked":
+            for uid in recipient_user_ids:
+                try:
+                    close_user = getattr(self._conn_mgr, "disconnect_user", None)
+                    if close_user is not None:
+                        await close_user(int(uid), code=1008, reason="Staff assignment changed")
+                except (ValueError, TypeError):
+                    continue
+            return event_id
         for uid in recipient_user_ids:
             try:
-                if self._conn_mgr.is_user_connected(uid):
+                if self._conn_mgr.is_user_connected(uid) and (
+                    staff_scope is None
+                    or await self._staff_user_is_authorized(uid, staff_scope[0], staff_scope[1])
+                ):
                     await self._conn_mgr.send_personal_message(payload, uid)
             except Exception as local_exc:
                 logger.warning(

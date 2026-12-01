@@ -31,15 +31,16 @@ export function generateIdempotencyKey() {
  * Backend Contract:
  * - URL: POST /api/v1/canteens/:canteenId/counters/:counterId/sessions/:sessionId/orders
  * - Header: Idempotency-Key: <key>
- * - Body: { items: [{ menu_item_id, quantity, notes }], special_instructions }
- * - Note: No client-calculated prices are transmitted; backend computes authoritative totals.
+ * - Body: { items: [{ menu_item_id, quantity, confirmed_unit_price, notes }], special_instructions }
+ * - `confirmed_unit_price` is the customer's confirmation value; the backend compares it with
+ *   PostgreSQL and still calculates the authoritative order total from the server price.
  *
  * @param {Object} params
  * @param {number|string} params.canteenId
  * @param {number|string} params.counterId
  * @param {number|string} params.sessionId
  * @param {Object} params.orderData
- * @param {Array<{ menu_item_id: number, quantity: number, notes?: string }>} params.orderData.items
+ * @param {Array<{ menu_item_id: number, quantity: number, confirmed_unit_price: number|string, notes?: string }>} params.orderData.items
  * @param {string} [params.orderData.special_instructions]
  * @param {string} params.idempotencyKey - Required UUID / key (reused for identical retries)
  * @param {string} [params.token] - Bearer access token
@@ -61,11 +62,19 @@ export async function createOrder({
 
   // Format payload according to OrderCreate schema
   const payload = {
-    items: (orderData.items || []).map((item) => ({
-      menu_item_id: parseInt(item.menu_item_id, 10),
-      quantity: parseInt(item.quantity, 10),
-      notes: item.notes && item.notes.trim() ? item.notes.trim().slice(0, 255) : null,
-    })),
+    items: (orderData.items || []).map((item) => {
+      const confirmedPrice = Number(item.confirmed_unit_price);
+      if (!Number.isFinite(confirmedPrice) || confirmedPrice < 0) {
+        throw new Error('A valid customer-confirmed unit price is required for every order item.');
+      }
+
+      return {
+        menu_item_id: parseInt(item.menu_item_id, 10),
+        quantity: parseInt(item.quantity, 10),
+        confirmed_unit_price: confirmedPrice.toFixed(2),
+        notes: item.notes && item.notes.trim() ? item.notes.trim().slice(0, 255) : null,
+      };
+    }),
     special_instructions:
       orderData.special_instructions && orderData.special_instructions.trim()
         ? orderData.special_instructions.trim().slice(0, 255)

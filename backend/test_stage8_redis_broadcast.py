@@ -49,6 +49,7 @@ from app.core.redis import RedisManager, redis_manager
 from app.core.security import create_access_token, create_websocket_ticket, get_password_hash_sync
 from app.core.websocket import ConnectionManager, connection_manager
 from app.database import get_db
+import app.database as app_database
 from app.main import app as fastapi_app
 from app.models.base import Base
 from app.models.canteen import Canteen, Counter
@@ -90,6 +91,7 @@ async def call_asgi_http(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
     headers_list: list[tuple[bytes, bytes]] = [
         (k.encode("utf-8"), v.encode("utf-8")) for k, v in headers_dict.items()
@@ -171,7 +173,7 @@ class ASGIWebSocketClient:
             "path": self.path,
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
-            "headers": [],
+            "headers": [(b"host", b"localhost")],
             "client": ("127.0.0.1", 12345),
             "server": ("testserver", 80),
         }
@@ -310,6 +312,8 @@ async def run_stage8_redis_broadcast_tests():
         class_=AsyncSession,
         expire_on_commit=False,
     )
+    original_session_local = app_database.AsyncSessionLocal
+    app_database.AsyncSessionLocal = TestSessionLocal
 
     async def override_get_db():
         async with TestSessionLocal() as session:
@@ -565,7 +569,7 @@ async def run_stage8_redis_broadcast_tests():
         # End-to-end Order Creation via Distributed Redis Event Publishing
         # ======================================================================
         create_payload = {
-            "items": [{"menu_item_id": item1_id, "quantity": 1, "notes": "Gluten free"}],
+            "items": [{"menu_item_id": item1_id, "quantity": 1, "confirmed_unit_price": "150.00", "notes": "Gluten free"}],
             "special_instructions": "Hurry please",
         }
         order_url = f"/api/v1/canteens/{c1_id}/counters/{cnt1_id}/sessions/{sess1_id}/orders"
@@ -891,6 +895,7 @@ async def run_stage8_redis_broadcast_tests():
                 pass
         await redis_manager.close()
         fastapi_app.dependency_overrides.clear()
+        app_database.AsyncSessionLocal = original_session_local
         await test_engine.dispose()
         async with admin_engine.begin() as conn:
             await conn.execute(text("DROP SCHEMA IF EXISTS sqms_test_stage8_redis_broadcast CASCADE;"))

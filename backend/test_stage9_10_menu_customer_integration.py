@@ -11,8 +11,8 @@ Verifies Tasks 28 & 29:
    - Category / Counter reactivation restores eligible items immediately.
 
 2. Customer Order Placement & Resource Integrity:
-   - Order with unavailable item rejected with HTTP 404.
-   - Order with item from inactive category rejected with HTTP 404.
+   - Order with unavailable item rejected with structured HTTP 409.
+   - Order with item from inactive category rejected with structured HTTP 409.
    - Order with item on inactive counter rejected with HTTP 404.
    - Counter mismatch (item belongs to Counter 2, session belongs to Counter 1) rejected with HTTP 400.
    - Backend price authority: Order totals calculated strictly from database values, ignoring client tampering.
@@ -35,6 +35,7 @@ Verifies Tasks 28 & 29:
 
 import asyncio
 import json
+from test_support.order_confirmation import attach_confirmed_prices
 import os
 import sys
 import time
@@ -54,7 +55,8 @@ from app.models.order import Order, OrderItem
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 
-API_BASE = "http://127.0.0.1:8000/api/v1"
+from test_support.safety import require_isolated_test_api_base
+API_BASE = require_isolated_test_api_base()
 passed = 0
 failed = 0
 
@@ -77,6 +79,8 @@ def api_request(method, path, data=None, token=None, headers=None):
     if headers:
         req_headers.update(headers)
 
+    if data is not None and method.upper() == "POST" and path.rstrip("/").endswith("/orders"):
+        data = attach_confirmed_prices(data)
     body = json.dumps(data).encode("utf-8") if data is not None else None
     req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
 
@@ -254,25 +258,25 @@ async def run_customer_menu_integration_suite():
         # ======================================================================
         print("\n--- 3. Order Placement Rejection for Ineligible Resources ---")
 
-        # 3.1 Order containing unavailable item -> HTTP 404 Not Found
-        c, _ = api_request(
+        # 3.1 Order containing unavailable item -> HTTP 409 Conflict
+        c, unavailable_response = api_request(
             "POST",
             f"/canteens/{ca_id}/counters/{ctr1_id}/sessions/{sess1_id}/orders",
             data={"items": [{"menu_item_id": i_unavail_id, "quantity": 1}]},
             token=t_cust,
             headers={"Idempotency-Key": f"order-unavail-{ts}"},
         )
-        assert_test(c == 404, f"Order containing unavailable item rejected with HTTP 404 (HTTP {c})")
+        assert_test(c == 409 and unavailable_response.get("detail", {}).get("code") == "ITEM_UNAVAILABLE", f"Unavailable item returns structured HTTP 409 (HTTP {c})")
 
-        # 3.2 Order containing item in inactive category -> HTTP 404 Not Found
-        c, _ = api_request(
+        # 3.2 Order containing item in inactive category -> HTTP 409 Conflict
+        c, inactive_category_response = api_request(
             "POST",
             f"/canteens/{ca_id}/counters/{ctr1_id}/sessions/{sess1_id}/orders",
             data={"items": [{"menu_item_id": i_inact_cat_id, "quantity": 1}]},
             token=t_cust,
             headers={"Idempotency-Key": f"order-inact-cat-{ts}"},
         )
-        assert_test(c == 404, f"Order containing item in inactive category rejected with HTTP 404 (HTTP {c})")
+        assert_test(c == 409 and inactive_category_response.get("detail", {}).get("code") == "ITEM_UNAVAILABLE", f"Inactive category returns structured HTTP 409 (HTTP {c})")
 
         # 3.3 Counter mismatch: item belonging to Counter 2 submitted to Counter 1 session -> HTTP 400 Bad Request
         c, _ = api_request(

@@ -217,6 +217,7 @@ async def publish_order_created(
                         event_type="order.created",
                         recipient_user_ids=staff_recipients,
                         payload=staff_event,
+                        staff_scope=(canteen_id, counter_id),
                     )
                 logger.debug(
                     "Dispatched staff order.created event for order_id=%s to %s staff members",
@@ -294,6 +295,7 @@ async def publish_order_status_changed(
                         event_type="order.status_changed",
                         recipient_user_ids=staff_recipients,
                         payload=staff_event,
+                        staff_scope=(canteen_id, counter_id),
                     )
                 logger.debug(
                     "Dispatched staff order.status_changed event for order_id=%s to %s staff members",
@@ -369,6 +371,7 @@ async def publish_order_cancelled(
                         event_type="order.cancelled",
                         recipient_user_ids=staff_recipients,
                         payload=staff_event,
+                        staff_scope=(canteen_id, counter_id),
                     )
                 logger.debug(
                     "Dispatched staff order.cancelled event for order_id=%s to %s staff members",
@@ -421,18 +424,25 @@ async def publish_queue_updated(
             "data": event_data,
         }
 
-        all_recipients = list(set(recipient_user_ids) | staff_uids)
-        if all_recipients:
+        customer_recipients = list(set(recipient_user_ids) - staff_uids)
+        if customer_recipients:
             await redis_manager.publish_event(
                 event_type="queue.updated",
-                recipient_user_ids=all_recipients,
+                recipient_user_ids=customer_recipients,
                 payload=event,
+            )
+        if staff_uids and canteen_id is not None:
+            await redis_manager.publish_event(
+                event_type="queue.updated",
+                recipient_user_ids=sorted(staff_uids),
+                payload=event,
+                staff_scope=(canteen_id, counter_id),
             )
         logger.debug(
             "Dispatched queue.updated event for session_id=%s to %s recipients (%s customers, %s staff)",
             session_id,
-            len(all_recipients),
-            len(set(recipient_user_ids)),
+            len(customer_recipients) + len(staff_uids),
+            len(customer_recipients),
             len(staff_uids),
         )
     except Exception as exc:

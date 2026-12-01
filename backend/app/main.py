@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 import logging
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 
@@ -46,16 +47,33 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Reject unconfigured Host headers before they reach application routes.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+    )
+    if settings.ENVIRONMENT.lower() in ("production", "prod") and request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
 # Set up CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=settings.CORS_ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=settings.CORS_ALLOWED_METHODS,
+    allow_headers=settings.CORS_ALLOWED_HEADERS,
+    expose_headers=["Retry-After"],
 )
 
 # Register API routers
@@ -145,3 +163,29 @@ async def db_health_check(db: AsyncSession = Depends(get_db)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database service unavailable",
         )
+
+
+@app.get("/health/ready", tags=["Health"], summary="Dependency readiness check")
+async def readiness_check(db: AsyncSession = Depends(get_db)):
+    """Checks PostgreSQL and, in production, the required Redis dependency."""
+    try:
+        await db.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database service unavailable",
+        ) from None
+
+    redis_state = "connected" if redis_manager.is_connected else "degraded"
+    if settings.ENVIRONMENT.lower() in ("production", "prod"):
+        client = redis_manager.client
+        try:
+            if client is None or not await client.ping():
+                raise RuntimeError("Redis did not respond to PING")
+            redis_state = "connected"
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Redis service unavailable",
+            ) from None
+    return {"status": "ready", "database": "connected", "redis": redis_state}

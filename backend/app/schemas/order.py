@@ -31,6 +31,16 @@ class OrderItemCreate(BaseModel):
         le=100,
         description="Quantity of the item to order. Must be positive (1-100).",
     )
+    confirmed_unit_price: Decimal = Field(
+        ...,
+        ge=0,
+        max_digits=10,
+        decimal_places=2,
+        description=(
+            "Unit price shown to and confirmed by the customer. The server compares this "
+            "value with the current menu price; it is never authoritative."
+        ),
+    )
     notes: str | None = Field(
         default=None,
         max_length=255,

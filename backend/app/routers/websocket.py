@@ -19,9 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user
 from app.core.redis import redis_manager
 from app.core.security import create_websocket_ticket, decode_websocket_ticket
+from app.core.config import settings
+from app.core.rate_limit import enforce_rate_limit, trusted_client_ip
 from app.core.websocket import connection_manager
 from app.database import get_db
-from app.models.user import User
+from app.models.enums import StaffRole, UserRole
+from app.models.user import CanteenStaff, User
 from app.schemas.websocket import WebSocketTicketResponse
 
 logger = logging.getLogger(__name__)
@@ -63,8 +66,33 @@ async def _handle_websocket_connection(
     """
     Internal handler for WebSocket authentication and lifecycle management.
     """
+    client_ip = trusted_client_ip(
+        websocket.client.host if websocket.client else None,
+        websocket.headers.get("x-forwarded-for"),
+    )
+
+    async def count_attempt(user_id: int | None = None) -> bool:
+        if not settings.RATE_LIMIT_ENABLED:
+            return True
+        identities = [f"ip:{client_ip}"]
+        if user_id is not None:
+            identities.append(f"user:{user_id}")
+        try:
+            allowed, _retry = await enforce_rate_limit(
+                "websocket", identities, settings.RATE_LIMIT_WEBSOCKET_PER_MINUTE
+            )
+        except RuntimeError:
+            await websocket.close(code=1013, reason="Connection protection unavailable")
+            return False
+        if not allowed:
+            await websocket.close(code=1013, reason="Connection rate limit exceeded")
+            return False
+        return True
+
     # 1. Reject missing ticket before accepting
     if not ticket or not isinstance(ticket, str) or not ticket.strip():
+        if not await count_attempt():
+            return
         logger.warning("Rejected WebSocket connection: missing ticket query parameter.")
         await websocket.close(
             code=status.WS_1008_POLICY_VIOLATION,
@@ -77,6 +105,8 @@ async def _handle_websocket_connection(
     try:
         payload = decode_websocket_ticket(clean_ticket)
     except JWTError as exc:
+        if not await count_attempt():
+            return
         logger.warning("Rejected WebSocket connection: invalid/expired ticket (%s)", exc)
         await websocket.close(
             code=status.WS_1008_POLICY_VIOLATION,
@@ -108,6 +138,9 @@ async def _handle_websocket_connection(
         )
         return
 
+    if not await count_attempt(user_id):
+        return
+
     # 4. Verify user exists and is active in PostgreSQL
     stmt = select(User).where(User.id == user_id)
     result = await db.execute(stmt)
@@ -128,6 +161,25 @@ async def _handle_websocket_connection(
             reason="User account is inactive",
         )
         return
+
+    if user.role in (UserRole.STAFF, UserRole.CANTEEN_ADMIN):
+        assignment_stmt = select(CanteenStaff.id).where(
+            CanteenStaff.user_id == user_id,
+            CanteenStaff.is_active.is_(True),
+        )
+        if user.role == UserRole.CANTEEN_ADMIN:
+            assignment_stmt = assignment_stmt.where(CanteenStaff.staff_role == StaffRole.MANAGER)
+        try:
+            assignment_id = (await db.execute(assignment_stmt.limit(1))).scalar_one_or_none()
+        except Exception:
+            await websocket.close(code=1013, reason="Authorization verification unavailable")
+            return
+        if assignment_id is None:
+            await websocket.close(
+                code=status.WS_1008_POLICY_VIOLATION,
+                reason="No active staff assignment",
+            )
+            return
 
     # 5. Accept and register connection
     await connection_manager.connect(websocket, user_id)

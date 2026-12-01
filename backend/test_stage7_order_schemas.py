@@ -43,16 +43,24 @@ def run_stage7_order_schemas_tests():
     # --------------------------------------------------------------------------
     order_in = OrderCreate(
         items=[
-            OrderItemCreate(menu_item_id=1, quantity=2, notes="Extra spicy"),
+            OrderItemCreate(menu_item_id=1, quantity=2, confirmed_unit_price=Decimal("1.00"), notes="Extra spicy"),
         ],
         special_instructions="Deliver to table 4",
     )
     assert len(order_in.items) == 1
     assert order_in.items[0].menu_item_id == 1
     assert order_in.items[0].quantity == 2
+    assert order_in.items[0].confirmed_unit_price == Decimal("1.00")
     assert order_in.items[0].notes == "Extra spicy"
     assert order_in.special_instructions == "Deliver to table 4"
     print("[PASS] Test 1: Valid order request accepted.")
+
+    try:
+        OrderItemCreate(menu_item_id=1, quantity=1)
+        assert False, "Missing customer-confirmed price should have raised ValidationError"
+    except ValidationError as exc:
+        assert "confirmed_unit_price" in str(exc)
+    print("[PASS] Test 1a: Missing customer-confirmed price is rejected.")
 
     # --------------------------------------------------------------------------
     # Test 2: Empty items list rejected
@@ -69,7 +77,7 @@ def run_stage7_order_schemas_tests():
     # Test 3: Zero quantity rejected
     # --------------------------------------------------------------------------
     try:
-        OrderItemCreate(menu_item_id=1, quantity=0)
+        OrderItemCreate(menu_item_id=1, quantity=0, confirmed_unit_price=Decimal("1.00"))
         assert False, "Zero quantity should have raised ValidationError"
     except ValidationError as exc:
         assert "quantity" in str(exc)
@@ -79,7 +87,7 @@ def run_stage7_order_schemas_tests():
     # Test 4: Negative quantity rejected
     # --------------------------------------------------------------------------
     try:
-        OrderItemCreate(menu_item_id=1, quantity=-5)
+        OrderItemCreate(menu_item_id=1, quantity=-5, confirmed_unit_price=Decimal("1.00"))
         assert False, "Negative quantity should have raised ValidationError"
     except ValidationError as exc:
         assert "quantity" in str(exc)
@@ -89,13 +97,13 @@ def run_stage7_order_schemas_tests():
     # Test 5: Invalid menu item ID rejected (zero or negative)
     # --------------------------------------------------------------------------
     try:
-        OrderItemCreate(menu_item_id=0, quantity=1)
+        OrderItemCreate(menu_item_id=0, quantity=1, confirmed_unit_price=Decimal("1.00"))
         assert False, "Zero menu_item_id should have raised ValidationError"
     except ValidationError as exc:
         assert "menu_item_id" in str(exc)
 
     try:
-        OrderItemCreate(menu_item_id=-10, quantity=1)
+        OrderItemCreate(menu_item_id=-10, quantity=1, confirmed_unit_price=Decimal("1.00"))
         assert False, "Negative menu_item_id should have raised ValidationError"
     except ValidationError as exc:
         assert "menu_item_id" in str(exc)
@@ -107,8 +115,8 @@ def run_stage7_order_schemas_tests():
     try:
         OrderCreate(
             items=[
-                OrderItemCreate(menu_item_id=42, quantity=1, notes="Item 1"),
-                OrderItemCreate(menu_item_id=42, quantity=2, notes="Duplicate item 1"),
+                OrderItemCreate(menu_item_id=42, quantity=1, confirmed_unit_price=Decimal("1.00"), notes="Item 1"),
+                OrderItemCreate(menu_item_id=42, quantity=2, confirmed_unit_price=Decimal("1.00"), notes="Duplicate item 1"),
             ]
         )
         assert False, "Duplicate menu_item_id should have raised ValidationError"
@@ -121,14 +129,14 @@ def run_stage7_order_schemas_tests():
     # --------------------------------------------------------------------------
     too_long = "x" * 256
     try:
-        OrderItemCreate(menu_item_id=1, quantity=1, notes=too_long)
+        OrderItemCreate(menu_item_id=1, quantity=1, confirmed_unit_price=Decimal("1.00"), notes=too_long)
         assert False, "Excessively long notes should have raised ValidationError"
     except ValidationError as exc:
         assert "notes" in str(exc)
 
     try:
         OrderCreate(
-            items=[OrderItemCreate(menu_item_id=1, quantity=1)],
+            items=[OrderItemCreate(menu_item_id=1, quantity=1, confirmed_unit_price=Decimal("1.00"))],
             special_instructions=too_long,
         )
         assert False, "Excessively long special_instructions should have raised ValidationError"
@@ -139,10 +147,10 @@ def run_stage7_order_schemas_tests():
     # --------------------------------------------------------------------------
     # Test 8: Empty notes normalized to None
     # --------------------------------------------------------------------------
-    item_empty = OrderItemCreate(menu_item_id=1, quantity=1, notes="")
+    item_empty = OrderItemCreate(menu_item_id=1, quantity=1, confirmed_unit_price=Decimal("1.00"), notes="")
     assert item_empty.notes is None, f"Expected None, got {item_empty.notes!r}"
 
-    item_spaces = OrderItemCreate(menu_item_id=1, quantity=1, notes="    ")
+    item_spaces = OrderItemCreate(menu_item_id=1, quantity=1, confirmed_unit_price=Decimal("1.00"), notes="    ")
     assert item_spaces.notes is None, f"Expected None, got {item_spaces.notes!r}"
 
     order_spaces = OrderCreate(
@@ -157,9 +165,9 @@ def run_stage7_order_schemas_tests():
     # --------------------------------------------------------------------------
     multi_order = OrderCreate(
         items=[
-            OrderItemCreate(menu_item_id=1, quantity=1, notes="No onions"),
-            OrderItemCreate(menu_item_id=2, quantity=3),
-            OrderItemCreate(menu_item_id=3, quantity=5, notes="Gluten free"),
+            OrderItemCreate(menu_item_id=1, quantity=1, confirmed_unit_price=Decimal("1.00"), notes="No onions"),
+            OrderItemCreate(menu_item_id=2, quantity=3, confirmed_unit_price=Decimal("1.00")),
+            OrderItemCreate(menu_item_id=3, quantity=5, confirmed_unit_price=Decimal("1.00"), notes="Gluten free"),
         ]
     )
     assert len(multi_order.items) == 3
@@ -173,10 +181,10 @@ def run_stage7_order_schemas_tests():
     # --------------------------------------------------------------------------
     # Untrusted fields on OrderItemCreate
     untrusted_item_inputs = [
-        {"menu_item_id": 1, "quantity": 1, "unit_price": 5.0},
-        {"menu_item_id": 1, "quantity": 1, "price": 5.0},
-        {"menu_item_id": 1, "quantity": 1, "subtotal": 10.0},
-        {"menu_item_id": 1, "quantity": 1, "item_name_snapshot": "Fake Burger"},
+        {"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00", "unit_price": 5.0},
+        {"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00", "price": 5.0},
+        {"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00", "subtotal": 10.0},
+        {"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00", "item_name_snapshot": "Fake Burger"},
     ]
     for untrusted in untrusted_item_inputs:
         try:
@@ -187,13 +195,13 @@ def run_stage7_order_schemas_tests():
 
     # Untrusted fields on OrderCreate
     untrusted_order_inputs = [
-        {"items": [{"menu_item_id": 1, "quantity": 1}], "total_amount": 100.0},
-        {"items": [{"menu_item_id": 1, "quantity": 1}], "status": "COMPLETED"},
-        {"items": [{"menu_item_id": 1, "quantity": 1}], "user_id": 99},
-        {"items": [{"menu_item_id": 1, "quantity": 1}], "session_id": 10},
-        {"items": [{"menu_item_id": 1, "quantity": 1}], "counter_id": 2},
-        {"items": [{"menu_item_id": 1, "quantity": 1}], "token_number": 7},
-        {"items": [{"menu_item_id": 1, "quantity": 1}], "order_number": "ORD-MALICIOUS"},
+        {"items": [{"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00"}], "total_amount": 100.0},
+        {"items": [{"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00"}], "status": "COMPLETED"},
+        {"items": [{"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00"}], "user_id": 99},
+        {"items": [{"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00"}], "session_id": 10},
+        {"items": [{"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00"}], "counter_id": 2},
+        {"items": [{"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00"}], "token_number": 7},
+        {"items": [{"menu_item_id": 1, "quantity": 1, "confirmed_unit_price": "1.00"}], "order_number": "ORD-MALICIOUS"},
     ]
     for untrusted in untrusted_order_inputs:
         try:

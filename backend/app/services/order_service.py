@@ -78,8 +78,19 @@ class MenuItemNotFoundError(BaseMenuItemNotFoundError, OrderCreationError):
 
 
 class MenuItemUnavailableError(OrderCreationError):
-    """Raised when one or more requested menu items are marked as unavailable."""
-    pass
+    """Raised when any requested item/category is unavailable; contains current safe item data."""
+
+    def __init__(self, items: list[dict[str, object]]) -> None:
+        self.items = items
+        super().__init__("One or more requested items are no longer available.")
+
+
+class OrderPriceChangedError(OrderCreationError):
+    """Raised when server-authoritative menu prices differ from customer-confirmed prices."""
+
+    def __init__(self, items: list[dict[str, object]]) -> None:
+        self.items = items
+        super().__init__("One or more item prices changed. Review the current prices and reconfirm.")
 
 
 class MenuItemCounterMismatchError(OrderCreationError):
@@ -154,7 +165,8 @@ def generate_order_fingerprint(
     1. Items are sorted by menu_item_id so identical item sets in different order
        produce the exact same fingerprint.
     2. Notes and special_instructions are stripped and normalized (empty/whitespace -> None).
-    3. Excludes database-generated values (token number, order number, timestamps, prices).
+    3. Includes customer-confirmed unit prices so a reconfirmed amount has a distinct
+       idempotency fingerprint; excludes database-generated values.
     4. Deterministic JSON serialization with sort_keys=True and compact separators.
     5. Returns 64-character lowercase hexadecimal SHA-256 hash.
     """
@@ -164,6 +176,9 @@ def generate_order_fingerprint(
         normalized_items.append({
             "menu_item_id": item.menu_item_id,
             "quantity": item.quantity,
+            "confirmed_unit_price": format(
+                item.confirmed_unit_price.quantize(Decimal("0.01")), "f"
+            ),
             "notes": clean_notes,
         })
     # Sort items deterministically by menu_item_id
@@ -340,14 +355,17 @@ async def create_order(
     # 7. Retrieve & Validate Menu Items
     # --------------------------------------------------------------------------
     requested_ids = [item.menu_item_id for item in order_data.items]
+    # Lock menu rows and then category rows in deterministic ID order. Menu and
+    # category mutations acquire these same PostgreSQL row locks, so checkout
+    # validates a committed catalog state before allocating any queue token.
     stmt_menu = (
-        select(MenuItem, Category)
-        .join(Category, MenuItem.category_id == Category.id)
+        select(MenuItem)
         .where(MenuItem.id.in_(requested_ids))
+        .order_by(MenuItem.id.asc())
+        .with_for_update()
     )
-    menu_rows = (await db.execute(stmt_menu)).all()
-    menu_items_by_id = {row[0].id: row[0] for row in menu_rows}
-    categories_by_item_id = {row[0].id: row[1] for row in menu_rows}
+    menu_rows = (await db.execute(stmt_menu)).scalars().all()
+    menu_items_by_id = {item.id: item for item in menu_rows}
 
     # Verify all items exist
     missing_ids = [m_id for m_id in requested_ids if m_id not in menu_items_by_id]
@@ -356,24 +374,26 @@ async def create_order(
             f"The following menu item(s) do not exist: {sorted(missing_ids)}."
         )
 
-    # Verify item availability
-    unavailable_items = [
-        item.name for item in menu_items_by_id.values() if not item.is_available
-    ]
-    if unavailable_items:
-        raise MenuItemUnavailableError(
-            f"The following menu item(s) are currently unavailable: {unavailable_items}."
-        )
-
-    # Verify category is active
-    inactive_cat_items = [
-        item.name
+    category_ids = sorted({item.category_id for item in menu_items_by_id.values()})
+    stmt_categories = (
+        select(Category)
+        .where(Category.id.in_(category_ids))
+        .order_by(Category.id.asc())
+        .with_for_update()
+    )
+    category_rows = (await db.execute(stmt_categories)).scalars().all()
+    categories_by_id = {category.id: category for category in category_rows}
+    categories_by_item_id = {
+        item.id: categories_by_id[item.category_id]
         for item in menu_items_by_id.values()
-        if not categories_by_item_id[item.id].is_active
+        if item.category_id in categories_by_id
+    }
+    invalid_category_item_ids = [
+        item.id for item in menu_items_by_id.values() if item.id not in categories_by_item_id
     ]
-    if inactive_cat_items:
-        raise MenuItemUnavailableError(
-            f"The following menu item(s) belong to an inactive category: {inactive_cat_items}."
+    if invalid_category_item_ids:
+        raise MenuItemNotFoundError(
+            f"The following menu item(s) do not have a valid category: {sorted(invalid_category_item_ids)}."
         )
 
     # Verify counter and canteen ownership
@@ -388,6 +408,39 @@ async def create_order(
                 f"Menu item '{item.name}' (ID: {item.id}) belongs to counter {item.counter_id}, "
                 f"not session counter {session.counter_id}."
             )
+
+    unavailable_ids = {
+        item.id
+        for item in menu_items_by_id.values()
+        if not item.is_available or not categories_by_item_id[item.id].is_active
+    }
+    confirmed_prices = {item.menu_item_id: item.confirmed_unit_price for item in order_data.items}
+    changed_price_ids = {
+        item_id
+        for item_id, item in menu_items_by_id.items()
+        if Decimal(str(item.price)).quantize(Decimal("0.01"))
+        != confirmed_prices[item_id].quantize(Decimal("0.01"))
+    }
+    conflict_ids = unavailable_ids | changed_price_ids
+    if conflict_ids:
+        conflict_items = [
+            {
+                "menu_item_id": item_id,
+                "name": menu_items_by_id[item_id].name,
+                "confirmed_unit_price": format(
+                    confirmed_prices[item_id].quantize(Decimal("0.01")), "f"
+                ),
+                "current_unit_price": format(
+                    Decimal(str(menu_items_by_id[item_id].price)).quantize(Decimal("0.01")), "f"
+                ),
+                "is_available": menu_items_by_id[item_id].is_available,
+                "category_is_active": categories_by_item_id[item_id].is_active,
+            }
+            for item_id in sorted(conflict_ids)
+        ]
+        if unavailable_ids:
+            raise MenuItemUnavailableError(conflict_items)
+        raise OrderPriceChangedError(conflict_items)
 
     # --------------------------------------------------------------------------
     # 8. Calculate Item Subtotals and Total Amount with Decimal Precision

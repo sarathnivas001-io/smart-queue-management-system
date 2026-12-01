@@ -61,7 +61,8 @@ from app.models.enums import SessionStatus, StaffRole, UserRole
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 
-API_BASE = "http://127.0.0.1:8000/api/v1"
+from test_support.safety import require_isolated_test_api_base
+API_BASE = require_isolated_test_api_base()
 passed = 0
 failed = 0
 

@@ -1,8 +1,11 @@
 import argparse
+import os
 import re
 import subprocess
 import sys
 import time
+from pathlib import Path
+from urllib.parse import urlparse
 
 ORIGINAL_22_SUITES = [
     ("backend/test_db_connection.py", "python"),
@@ -55,6 +58,7 @@ STAGE9_10_7_SUITES = [
     ("backend/test_stage9_10_order_mutation_integrity.py", "python"),
     ("backend/test_stage9_10_websocket_security.py", "python"),
     ("backend/test_stage9_10_cart_revalidation_pagination.py", "python"),
+    ("backend/test_stage10_rate_limit_policy.py", "python"),
 ]
 
 FRONTEND_SUITES = [
@@ -62,6 +66,7 @@ FRONTEND_SUITES = [
     ("frontend/test_order_item_amounts.mjs", "node"),
     ("frontend/test_admin_menu_management_contract.mjs", "node"),
     ("frontend/test_order_tracking_session_lookup.mjs", "node"),
+    ("frontend/test_order_price_confirmation.mjs", "node"),
 ]
 
 INFRASTRUCTURE_OPTIONAL_SUITES = [
@@ -82,6 +87,35 @@ def main():
     parser.add_argument("--original-only", action="store_true", help="Run only the original 22 regression suites")
     parser.add_argument("--include-infra", action="store_true", help="Include optional standalone Redis multi-worker test")
     args = parser.parse_args()
+
+    # Several legacy suites create/drop isolated schemas through DATABASE_URL.
+    # Fail before running anything unless the effective URL names a test-only DB.
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        env_file = Path("backend/.env")
+        if env_file.exists():
+            for line in env_file.read_text(encoding="utf-8").splitlines():
+                if line.startswith("DATABASE_URL="):
+                    database_url = line.partition("=")[2].strip().strip("\"'")
+                    break
+    database_name = urlparse(database_url or "").path.lstrip("/").split("/", 1)[0]
+    if not database_name.startswith("sqms_test_"):
+        print("[BLOCKED] Regression runner requires DATABASE_URL to target a sqms_test_* database.")
+        sys.exit(2)
+    api_url = os.environ.get("SQMS_TEST_API_BASE")
+    parsed_api = urlparse(api_url or "")
+    if (
+        not api_url
+        or parsed_api.scheme != "http"
+        or parsed_api.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or parsed_api.port in (None, 8000)
+        or parsed_api.username
+        or parsed_api.password
+        or parsed_api.query
+        or parsed_api.fragment
+    ):
+        print("[BLOCKED] Regression runner requires an explicit credential-free loopback SQMS_TEST_API_BASE on a non-default port.")
+        sys.exit(2)
 
     if args.original_only:
         test_groups = [("Original 22 Regression Suites", ORIGINAL_22_SUITES)]

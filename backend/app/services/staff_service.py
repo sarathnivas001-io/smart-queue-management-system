@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.models.canteen import Counter
 from app.models.enums import StaffRole, UserRole
 from app.models.user import CanteenStaff, User
+from app.core.redis import redis_manager
 from app.schemas.staff import StaffAssignmentCreate, StaffAssignmentUpdate
 
 logger = logging.getLogger(__name__)
@@ -215,6 +216,9 @@ async def update_staff_assignment(
     Updates mutable fields of a staff assignment.
     Validates MANAGER promotion, counter ownership, and uniqueness boundaries.
     """
+    original_scope = (assignment.canteen_id, assignment.counter_id, assignment.staff_role, assignment.is_active)
+    affected_user_id = assignment.user_id
+
     # 1. Enforce that existing MANAGER assignments can ONLY be modified by SUPER_ADMIN
     if assignment.staff_role == StaffRole.MANAGER and actor.role != UserRole.SUPER_ADMIN:
         raise UnauthorizedRoleAssignmentError(
@@ -274,6 +278,15 @@ async def update_staff_assignment(
     try:
         await db.commit()
         await db.refresh(assignment)
+        new_scope = (assignment.canteen_id, assignment.counter_id, assignment.staff_role, assignment.is_active)
+        if new_scope != original_scope:
+            # The database change is authoritative and committed before invalidation.
+            # Receivers also recheck scope for every staff event to close publication races.
+            await redis_manager.publish_event(
+                event_type="assignment.revoked",
+                recipient_user_ids=[affected_user_id],
+                payload={"type": "assignment.revoked", "data": {"user_id": affected_user_id}},
+            )
         return assignment
     except IntegrityError:
         await db.rollback()

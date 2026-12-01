@@ -79,6 +79,7 @@ async def call_asgi(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
 
     headers_list: list[tuple[bytes, bytes]] = [

@@ -11,6 +11,24 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     API_V1_STR: str = "/api/v1"
+    CORS_ALLOWED_ORIGINS: list[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+    CORS_ALLOWED_METHODS: list[str] = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    CORS_ALLOWED_HEADERS: list[str] = ["Authorization", "Content-Type", "Accept", "Idempotency-Key"]
+    ALLOWED_HOSTS: list[str] = ["localhost", "127.0.0.1"]
+    TRUSTED_PROXY_IPS: list[str] = []
+
+    # Shared Redis rate limiting. Thresholds are requests per sliding window.
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_WINDOW_SECONDS: int = 60
+    RATE_LIMIT_LOGIN_PER_MINUTE: int = 5
+    RATE_LIMIT_REFRESH_PER_MINUTE: int = 10
+    RATE_LIMIT_ORDER_PER_MINUTE: int = 10
+    RATE_LIMIT_READ_PER_MINUTE: int = 120
+    RATE_LIMIT_ADMIN_MUTATION_PER_MINUTE: int = 30
+    RATE_LIMIT_WEBSOCKET_PER_MINUTE: int = 10
 
     # PostgreSQL Database URL using asyncpg
     # Example: postgresql+asyncpg://postgres:password@localhost:5432/sqms_db
@@ -42,10 +60,52 @@ class Settings(BaseSettings):
                 "changeme",
                 "password",
             }
-            if self.SECRET_KEY in insecure_placeholders or len(self.SECRET_KEY) < 32:
+            if (
+                self.SECRET_KEY in insecure_placeholders
+                or any(term in self.SECRET_KEY.lower() for term in ("replace-with", "placeholder", "example"))
+                or len(self.SECRET_KEY) < 32
+            ):
                 raise ValueError(
                     "In production, SECRET_KEY must be a cryptographically secure key of at least 32 characters."
                 )
+            if self.DEBUG:
+                raise ValueError("DEBUG must be false in production.")
+            if (
+                not self.CORS_ALLOWED_ORIGINS
+                or "*" in self.CORS_ALLOWED_ORIGINS
+                or any("localhost" in origin or "127.0.0.1" in origin for origin in self.CORS_ALLOWED_ORIGINS)
+                or any(not origin.startswith("https://") for origin in self.CORS_ALLOWED_ORIGINS)
+            ):
+                raise ValueError("Production CORS_ALLOWED_ORIGINS must contain explicit HTTPS origins and no wildcard.")
+            if (
+                not self.ALLOWED_HOSTS
+                or "*" in self.ALLOWED_HOSTS
+                or any(host.lower() in ("localhost", "127.0.0.1", "*") for host in self.ALLOWED_HOSTS)
+            ):
+                raise ValueError("Production ALLOWED_HOSTS must contain explicit hosts and no wildcard.")
+            if (
+                not self.CORS_ALLOWED_METHODS
+                or "*" in self.CORS_ALLOWED_METHODS
+                or not self.CORS_ALLOWED_HEADERS
+                or "*" in self.CORS_ALLOWED_HEADERS
+            ):
+                raise ValueError("Production CORS methods and headers must be explicitly restricted.")
+            if not self.TRUSTED_PROXY_IPS:
+                raise ValueError("Production TRUSTED_PROXY_IPS must explicitly identify the HTTPS reverse proxy hops.")
+            if not self.REDIS_SINGLE_USE_TICKETS or not self.REDIS_TICKET_FAIL_CLOSED:
+                raise ValueError("Production WebSocket tickets must be single-use and fail closed when Redis is unavailable.")
+            if not self.RATE_LIMIT_ENABLED:
+                raise ValueError("Shared rate limiting must be enabled in production.")
+            if any(value < 1 for value in (
+                self.RATE_LIMIT_WINDOW_SECONDS,
+                self.RATE_LIMIT_LOGIN_PER_MINUTE,
+                self.RATE_LIMIT_REFRESH_PER_MINUTE,
+                self.RATE_LIMIT_ORDER_PER_MINUTE,
+                self.RATE_LIMIT_READ_PER_MINUTE,
+                self.RATE_LIMIT_ADMIN_MUTATION_PER_MINUTE,
+                self.RATE_LIMIT_WEBSOCKET_PER_MINUTE,
+            )):
+                raise ValueError("Rate-limit thresholds and window must be positive.")
         return self
 
     model_config = SettingsConfigDict(

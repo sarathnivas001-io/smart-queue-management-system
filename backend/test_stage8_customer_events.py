@@ -38,6 +38,7 @@ from app.core.config import settings
 from app.core.security import create_access_token, create_websocket_ticket, get_password_hash_sync
 from app.core.websocket import connection_manager
 from app.database import get_db
+import app.database as app_database
 from app.main import app as fastapi_app
 from app.models.base import Base
 from app.models.canteen import Canteen, Counter
@@ -79,6 +80,7 @@ async def call_asgi_http(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
     headers_list: list[tuple[bytes, bytes]] = [
         (k.encode("utf-8"), v.encode("utf-8")) for k, v in headers_dict.items()
@@ -160,7 +162,7 @@ class ASGIWebSocketClient:
             "path": self.path,
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
-            "headers": [],
+            "headers": [(b"host", b"localhost")],
             "client": ("127.0.0.1", 12345),
             "server": ("testserver", 80),
         }
@@ -254,6 +256,8 @@ async def run_stage8_customer_events_tests():
         class_=AsyncSession,
         expire_on_commit=False,
     )
+    original_session_local = app_database.AsyncSessionLocal
+    app_database.AsyncSessionLocal = TestSessionLocal
 
     async def override_get_db():
         async with TestSessionLocal() as session:
@@ -391,7 +395,7 @@ async def run_stage8_customer_events_tests():
         # ======================================================================
         key_1 = "event-order-create-001"
         payload_1 = {
-            "items": [{"menu_item_id": m_id, "quantity": 1, "notes": "No pickle"}],
+            "items": [{"menu_item_id": m_id, "quantity": 1, "confirmed_unit_price": "14.00", "notes": "No pickle"}],
             "special_instructions": "Takeaway",
         }
         st1, _, order1 = await call_asgi_http(
@@ -528,7 +532,7 @@ async def run_stage8_customer_events_tests():
             "POST",
             order_create_url,
             headers={**h_alice, "Idempotency-Key": "fail-create-key"},
-            json_data={"items": [{"menu_item_id": 999999, "quantity": 1}]},
+            json_data={"items": [{"menu_item_id": 999999, "quantity": 1, "confirmed_unit_price": "1.00"}]},
         )
         assert st_fail_create == 404
         has_fail_create_evt = await ws_alice.has_message(timeout=0.2)
@@ -543,7 +547,7 @@ async def run_stage8_customer_events_tests():
             "POST",
             order_create_url,
             headers={**h_alice, "Idempotency-Key": key_1},
-            json_data={"items": [{"menu_item_id": m_id, "quantity": 2}]},
+            json_data={"items": [{"menu_item_id": m_id, "quantity": 2, "confirmed_unit_price": "14.00"}]},
         )
         assert st_conflict == 409
         has_rb_evt = await ws_alice.has_message(timeout=0.2)
@@ -678,7 +682,7 @@ async def run_stage8_customer_events_tests():
             "POST",
             order_create_url,
             headers={**h_alice, "Idempotency-Key": key_1},
-            json_data={"items": [{"menu_item_id": m_id, "quantity": 5}]},
+            json_data={"items": [{"menu_item_id": m_id, "quantity": 5, "confirmed_unit_price": "14.00"}]},
         )
         assert st_conf == 409
 
@@ -694,6 +698,7 @@ async def run_stage8_customer_events_tests():
 
     finally:
         fastapi_app.dependency_overrides.clear()
+        app_database.AsyncSessionLocal = original_session_local
         await test_engine.dispose()
         async with admin_engine.begin() as conn:
             await conn.execute(text("DROP SCHEMA IF EXISTS sqms_test_stage8_customer_events CASCADE;"))

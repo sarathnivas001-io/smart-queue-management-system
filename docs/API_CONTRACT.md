@@ -124,6 +124,7 @@ This document establishes the authoritative, source-verified API contracts, data
   - Body: `{ user_id, counter_id, staff_role }`.
 - `PATCH /api/v1/canteens/{canteen_id}/staff/{assignment_id}`
   - Allowed: `SUPER_ADMIN` (all modifications), `CANTEEN_ADMIN` (non-manager modifications).
+  - Assignment changes commit in PostgreSQL before an `assignment.revoked` event is published for the affected user; workers close that user's existing sockets. Staff event dispatch also rechecks current database assignment scope. Reconnection validates that an active staff assignment still exists.
 - `GET /api/v1/canteens/{canteen_id}/staff/{assignment_id}`
   - Returns: One assignment in the specified canteen, subject to canteen staff scope.
 
@@ -169,10 +170,14 @@ This document establishes the authoritative, source-verified API contracts, data
 - `POST /api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders`
   - Allowed: Any active authenticated user.
   - Header: required `Idempotency-Key` (trimmed, 1–100 characters). The current router does not accept `X-Idempotency-Key` as an alias.
-  - Body: `{ items: [{ menu_item_id: int, quantity: int, notes?: str }], special_instructions?: str }`.
-  - Transactional Semantics: Validates canteen, counter, session, availability, and category; snapshots item names and prices; calculates authoritative total; allocates sequential daily token.
+  - Body: `{ items: [{ menu_item_id: int, quantity: int, confirmed_unit_price: decimal-string, notes?: str }], special_instructions?: str }`.
+  - `confirmed_unit_price` is the amount the customer saw and affirmatively submitted. It is a comparison value only; PostgreSQL menu pricing remains authoritative. A missing value is rejected by request validation.
+  - Transactional Semantics: Locks requested menu-item and category rows in ascending ID order, validates session/canteen/counter ownership, availability and confirmed prices, then allocates the token and persists the order and immutable name/price snapshots in one transaction. Catalog edits that commit first cause checkout to conflict; catalog edits that wait for checkout take effect after that order commits.
+  - Price drift returns **HTTP 409** with `{ detail: { code: "PRICE_CHANGED", message, items: [{ menu_item_id, name, confirmed_unit_price, current_unit_price, is_available, category_is_active }] } }`. The client must present the updated total and require a fresh customer submission.
+  - Any unavailable item or inactive category returns **HTTP 409** with the same item shape and `code: "ITEM_UNAVAILABLE"`. No partial order or token is created.
+  - Price/availability conflicts are checked before token allocation. Database errors during token/order/item persistence roll back the complete transaction.
   - Response: `OrderResponse` (HTTP 201 for creation, HTTP 200 for an idempotent replay). `is_replayed` is false for new orders and true for replayed orders.
-  - Idempotent Replay: Retrying with identical key and payload returns the existing committed order without allocating a second token. Reuse with conflicting payload/user returns HTTP 409.
+  - Idempotent Replay: Retrying with identical key and payload (including each confirmed price) returns the existing committed order without allocating a second token, even if the catalog has since changed. Reuse with conflicting payload/user returns HTTP 409.
 - `GET /api/v1/orders/{order_id}`
   - Response: `OrderResponse`. Customer access is limited to own orders; `SUPER_ADMIN` may view any order; staff uses the nested session route for assigned counter scope.
 - `GET /api/v1/orders/me`
@@ -193,7 +198,23 @@ This document establishes the authoritative, source-verified API contracts, data
 - `GET /health` returns application process health; it does not prove PostgreSQL or Redis readiness.
 - `GET /health/db` runs a database connectivity check and returns HTTP 503 when PostgreSQL is unavailable.
 - `POST /api/v1/ws/ticket` requires a valid Bearer access token and returns `{ ticket, expires_in }`; the ticket expires after 60 seconds and is used as the `ticket` query parameter for a WebSocket connection.
-- WebSocket connections are accepted at `/ws` and `/api/v1/ws` with `?ticket=<ticket>`. Invalid, expired, consumed, or inactive-user tickets are rejected before connection acceptance. Single-use consumption and Redis outage behavior depend on `REDIS_SINGLE_USE_TICKETS` and `REDIS_TICKET_FAIL_CLOSED`.
+- WebSocket connections are accepted at `/ws` and `/api/v1/ws` with `?ticket=<ticket>`. Invalid, expired, consumed, inactive-user, or staff-without-an-active-assignment tickets are rejected before connection acceptance. Single-use consumption and Redis outage behavior depend on `REDIS_SINGLE_USE_TICKETS` and `REDIS_TICKET_FAIL_CLOSED`.
+- With rate limiting enabled, WebSocket handshakes are limited by IP and, after ticket validation, user. Excess attempts or unavailable shared protection are rejected with close code 1013; they do not produce an HTTP 429 response.
+
+### Shared rate limits
+
+The Redis-backed sliding-window limits below are configurable and shared across workers. Defaults are per 60-second window:
+
+| Operation | Limit key scope | Default |
+|---|---|---:|
+| `POST /api/v1/auth/login` | Direct client IP and normalized account | 5/minute |
+| Token refresh | No refresh endpoint currently exists; limit is dormant | 10/minute/session |
+| Order creation endpoints | Authenticated customer | 10/minute |
+| Authenticated `GET`/`HEAD` under `/api/v1/` | Authenticated user | 120/minute |
+| Authenticated administrative `POST`/`PUT`/`PATCH`/`DELETE` | Administrator user | 30/minute |
+| WebSocket `/ws` and `/api/v1/ws` connection attempts | Client IP and validated user when available | 10/minute |
+
+Limited HTTP requests return **429** with `Retry-After`. If Redis enforcement is unavailable, applicable HTTP requests fail closed with **503** and `Retry-After: 5`; affected WebSocket connections close with **1013**. Forwarded IP information is honored only when the direct peer belongs to `TRUSTED_PROXY_IPS`; otherwise the direct peer address is used. Redis keys contain hashed identity components. Repeating an order request with the same authenticated user and idempotency key does not consume an additional order slot; normal idempotency fingerprint and ownership checks still apply. Rate-limit defaults are initial policy values and have not been capacity-certified against measured peak traffic.
 
 ### OpenAPI route inventory
 This inventory is checked against `app.openapi()` from `backend/app/main.py`. Path parameters are shown in braces; list query parameters and bodies are described above.

@@ -77,6 +77,7 @@ async def call_asgi(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
 
     headers_list: list[tuple[bytes, bytes]] = [
@@ -387,7 +388,7 @@ async def test_stage7_order_lifecycle_suite():
         # Helper to create an order via API
         async def api_create_order(headers: dict, item_id: int, key: str, url: str = create_order_s1_url) -> dict:
             h = {**headers, "Idempotency-Key": key}
-            payload = {"items": [{"menu_item_id": item_id, "quantity": 1}], "special_instructions": "Test"}
+            payload = {"items": [{"menu_item_id": item_id, "quantity": 1, "confirmed_unit_price": "12.50"}], "special_instructions": "Test"}
             st, _, resp = await call_asgi("POST", url, headers=h, json_data=payload)
             assert st == 201, f"Failed to create order: {st} -> {resp}"
             return resp
@@ -785,7 +786,7 @@ async def test_stage7_order_lifecycle_suite():
         # ======================================================================
         idem_key = "lifecycle-idempotent-test-01"
         order_create_payload = {
-            "items": [{"menu_item_id": item1_id, "quantity": 2, "notes": "Extra crispy"}],
+            "items": [{"menu_item_id": item1_id, "quantity": 2, "confirmed_unit_price": "12.50", "notes": "Extra crispy"}],
             "special_instructions": "Table 4",
         }
         create_headers = {**h_alice, "Idempotency-Key": idem_key}

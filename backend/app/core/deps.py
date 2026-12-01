@@ -9,6 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_access_token
+from app.core.rate_limit import enforce_http_policy, enforce_order_policy
+from app.core.config import settings
 from app.database import get_db
 from app.models.canteen import Counter
 from app.models.enums import StaffRole, UserRole
@@ -22,6 +24,7 @@ oauth2_scheme = OAuth2PasswordBearer(
 
 
 async def get_current_user(
+    request: Request,
     token: str = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -65,6 +68,34 @@ async def get_current_user(
             detail="Inactive user account",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # Apply authenticated route limits only after the authoritative user row
+    # has been loaded. Role decisions therefore never rely on client claims.
+    if settings.RATE_LIMIT_ENABLED:
+        path = request.url.path
+        method = request.method.upper()
+        try:
+            if method in ("GET", "HEAD") and path.startswith(settings.API_V1_STR + "/"):
+                if not path.startswith(settings.API_V1_STR + "/ws/"):
+                    await enforce_http_policy(
+                        "authenticated-read", [str(user.id)], settings.RATE_LIMIT_READ_PER_MINUTE
+                    )
+            elif method == "POST" and (
+                path == settings.API_V1_STR + "/orders"
+                or (path.startswith(settings.API_V1_STR + "/canteens/") and path.endswith("/orders"))
+            ):
+                await enforce_order_policy(user.id, request.headers.get("Idempotency-Key"))
+            elif (
+                method in ("POST", "PUT", "PATCH", "DELETE")
+                and path.startswith(settings.API_V1_STR + "/")
+                and user.role in (UserRole.CANTEEN_ADMIN, UserRole.SUPER_ADMIN)
+            ):
+                await enforce_http_policy(
+                    "admin-mutation", [str(user.id)], settings.RATE_LIMIT_ADMIN_MUTATION_PER_MINUTE
+                )
+        except RuntimeError:
+            from app.core.rate_limit import rate_limit_unavailable
+            raise rate_limit_unavailable() from None
 
     return user
 

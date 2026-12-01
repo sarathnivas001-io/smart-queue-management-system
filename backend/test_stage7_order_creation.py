@@ -45,6 +45,7 @@ from app.models.order import Order, OrderItem
 from app.models.session import ServiceSession
 from app.models.user import User
 import app.models  # Ensure all models are loaded in Base.metadata
+import app.services.order_service as order_service_module
 
 from app.schemas.order import (
     OrderCreate,
@@ -59,12 +60,25 @@ from app.services.order_service import (
     MenuItemCounterMismatchError,
     MenuItemNotFoundError,
     MenuItemUnavailableError,
+    OrderPriceChangedError,
     OrderCreationError,
     OrderSessionNotActiveError,
     OrderSessionNotFoundError,
     create_order,
     generate_order_number,
 )
+
+
+async def _create_concurrent_checkout(session_factory, user_id, session_id, order_data):
+    async with session_factory() as session:
+        user = await session.get(User, user_id)
+        return await create_order(
+            db=session,
+            user=user,
+            session_id=session_id,
+            order_data=order_data,
+            idempotency_key="key-test-concurrent-price-update",
+        )
 
 
 async def run_stage7_order_creation_tests():
@@ -247,8 +261,8 @@ async def run_stage7_order_creation_tests():
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
                 items=[
-                    OrderItemCreate(menu_item_id=item_burger_id, quantity=2, notes="Extra crispy"),
-                    OrderItemCreate(menu_item_id=item_fries_id, quantity=1, notes="No salt"),
+                    OrderItemCreate(menu_item_id=item_burger_id, quantity=2, confirmed_unit_price=Decimal("12.50"), notes="Extra crispy"),
+                    OrderItemCreate(menu_item_id=item_fries_id, quantity=1, confirmed_unit_price=Decimal("4.50"), notes="No salt"),
                 ],
                 special_instructions="Deliver to table 4",
             )
@@ -288,7 +302,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             order2 = await create_order(
                 db=session,
@@ -312,7 +326,7 @@ async def run_stage7_order_creation_tests():
             user = await session.get(User, user_active_id)
             # 3 * 12.50 = 37.50
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=3)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=3, confirmed_unit_price=Decimal("12.50"))]
             )
             order3 = await create_order(
                 db=session,
@@ -363,7 +377,7 @@ async def run_stage7_order_creation_tests():
         # Attempting to supply price or total in OrderItemCreate or OrderCreate is forbidden by Pydantic extra="forbid"
         validation_error_caught = False
         try:
-            OrderItemCreate(menu_item_id=item_burger_id, quantity=1, unit_price=Decimal("0.01"))  # type: ignore
+            OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"), unit_price=Decimal("0.01"))  # type: ignore
         except ValidationError:
             validation_error_caught = True
         assert validation_error_caught, "Client was able to inject unit_price into OrderItemCreate!"
@@ -371,7 +385,7 @@ async def run_stage7_order_creation_tests():
         validation_error_caught_order = False
         try:
             OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)],
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))],
                 total_amount=Decimal("1.00"),  # type: ignore
             )
         except ValidationError:
@@ -385,7 +399,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             raised = False
             try:
@@ -413,7 +427,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=999999, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=999999, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             raised = False
             try:
@@ -436,7 +450,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_unavailable_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_unavailable_id, quantity=1, confirmed_unit_price=Decimal("25.00"))]
             )
             raised = False
             try:
@@ -449,9 +463,123 @@ async def run_stage7_order_creation_tests():
                 )
             except MenuItemUnavailableError as exc:
                 raised = True
-                assert "Truffle Burger" in str(exc)
+                assert exc.items[0]["name"] == "Truffle Burger"
+                assert exc.items[0]["is_available"] is False
             assert raised, "Expected MenuItemUnavailableError for unavailable item!"
         print("[PASS] Test 8: Unavailable menu item is rejected with MenuItemUnavailableError.")
+
+        async with TestSessionLocal() as session:
+            token_before_unavailable = (await session.get(ServiceSession, session_active_id)).last_token_number
+            user = await session.get(User, user_active_id)
+            mixed_order = OrderCreate(items=[
+                OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50")),
+                OrderItemCreate(menu_item_id=item_unavailable_id, quantity=1, confirmed_unit_price=Decimal("25.00")),
+            ])
+            try:
+                await create_order(
+                    db=session,
+                    user=user,
+                    session_id=session_active_id,
+                    order_data=mixed_order,
+                    idempotency_key="key-test-no-partial-order",
+                )
+                raise AssertionError("Expected unavailable item to reject the whole order.")
+            except MenuItemUnavailableError as exc:
+                assert len(exc.items) == 1 and exc.items[0]["menu_item_id"] == item_unavailable_id
+
+        async with TestSessionLocal() as session:
+            token_after_unavailable = (await session.get(ServiceSession, session_active_id)).last_token_number
+            partial = (await session.execute(
+                select(Order).where(Order.idempotency_key == "key-test-no-partial-order")
+            )).scalar_one_or_none()
+            assert token_after_unavailable == token_before_unavailable
+            assert partial is None
+        print("[PASS] Mixed available/unavailable cart is rejected without an order or token allocation.")
+
+        # ======================================================================
+        # TEST 8a: Stale confirmed price conflicts before token allocation
+        # ======================================================================
+        async with TestSessionLocal() as session:
+            service_session = await session.get(ServiceSession, session_active_id)
+            token_before_conflict = service_session.last_token_number
+            user = await session.get(User, user_active_id)
+            stale_order = OrderCreate(items=[OrderItemCreate(
+                menu_item_id=item_burger_id,
+                quantity=1,
+                confirmed_unit_price=Decimal("11.99"),
+            )])
+            try:
+                await create_order(
+                    db=session,
+                    user=user,
+                    session_id=session_active_id,
+                    order_data=stale_order,
+                    idempotency_key="key-test-stale-price",
+                )
+                raise AssertionError("Expected a price-change conflict")
+            except OrderPriceChangedError as exc:
+                assert exc.items[0]["confirmed_unit_price"] == "11.99"
+                assert exc.items[0]["current_unit_price"] == "12.50"
+
+        async with TestSessionLocal() as session:
+            service_session = await session.get(ServiceSession, session_active_id)
+            assert service_session.last_token_number == token_before_conflict
+        print("[PASS] Test 8a: Stale confirmed price returns updated price without allocating a token.")
+
+        # ======================================================================
+        # TEST 8b: Checkout row lock linearizes a concurrent price update
+        # ======================================================================
+        locks_acquired = asyncio.Event()
+        allow_checkout_to_continue = asyncio.Event()
+        original_allocate_next_token = order_service_module.allocate_next_token
+
+        async def pause_after_catalog_locks(db, service_session_id):
+            locks_acquired.set()
+            await allow_checkout_to_continue.wait()
+            return await original_allocate_next_token(db, service_session_id)
+
+        async def update_burger_price():
+            async with TestSessionLocal() as update_session:
+                menu_item = await update_session.get(MenuItem, item_burger_id)
+                menu_item.price = Decimal("12.75")
+                await update_session.commit()
+
+        checkout_data = OrderCreate(items=[OrderItemCreate(
+            menu_item_id=item_burger_id,
+            quantity=1,
+            confirmed_unit_price=Decimal("12.50"),
+        )])
+        checkout_task = None
+        update_task = None
+        locked_order = None
+        try:
+            with patch.object(order_service_module, "allocate_next_token", pause_after_catalog_locks):
+                checkout_task = asyncio.create_task(_create_concurrent_checkout(
+                    TestSessionLocal,
+                    user_active_id,
+                    session_active_id,
+                    checkout_data,
+                ))
+                await asyncio.wait_for(locks_acquired.wait(), timeout=5)
+                update_task = asyncio.create_task(update_burger_price())
+                await asyncio.sleep(0.1)
+                assert not update_task.done(), "Price update should wait behind checkout's menu row lock."
+                allow_checkout_to_continue.set()
+                locked_order = await checkout_task
+                await update_task
+        finally:
+            allow_checkout_to_continue.set()
+            if checkout_task is not None and not checkout_task.done():
+                await asyncio.gather(checkout_task, return_exceptions=True)
+            if update_task is not None and not update_task.done():
+                await asyncio.gather(update_task, return_exceptions=True)
+            async with TestSessionLocal() as session:
+                menu_item = await session.get(MenuItem, item_burger_id)
+                menu_item.price = Decimal("12.50")
+                await session.commit()
+        assert locked_order is not None
+        assert locked_order.items[0].unit_price == Decimal("12.50")
+        print("[PASS] Test 8b: Checkout locks catalog price before concurrent edits and snapshots the confirmed price.")
 
         # ======================================================================
         # TEST 9: Cross-Canteen Menu Item Rejected
@@ -460,7 +588,7 @@ async def run_stage7_order_creation_tests():
             user = await session.get(User, user_active_id)
             # item_north belongs to Canteen 2, but session_active is in Canteen 1
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_north_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_north_id, quantity=1, confirmed_unit_price=Decimal("8.00"))]
             )
             raised = False
             try:
@@ -484,7 +612,7 @@ async def run_stage7_order_creation_tests():
             user = await session.get(User, user_active_id)
             # item_bev_counter belongs to Counter 2, but session_active is on Counter 1
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_bev_counter_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_bev_counter_id, quantity=1, confirmed_unit_price=Decimal("3.50"))]
             )
             raised = False
             try:
@@ -508,7 +636,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             raised_cnt = False
             try:
@@ -533,7 +661,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             raised_can = False
             try:
@@ -568,7 +696,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             # Patch db.flush to fail on the first call (when order is added)
             original_flush = session.flush
@@ -602,7 +730,7 @@ async def run_stage7_order_creation_tests():
             # Subsequent normal order receives the very next token without gaps
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             recovered_order = await create_order(
                 db=session,
@@ -627,7 +755,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             flush_count = 0
             original_flush = session.flush
@@ -676,7 +804,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             first_order = await create_order(
                 db=session,
@@ -692,7 +820,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=2)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=2, confirmed_unit_price=Decimal("12.50"))]
             )
             raised_idem = False
             try:
@@ -725,9 +853,9 @@ async def run_stage7_order_creation_tests():
             # Total = 37.50 + 9.00 + 20.00 = 66.50
             order_data = OrderCreate(
                 items=[
-                    OrderItemCreate(menu_item_id=item_burger_id, quantity=3),
-                    OrderItemCreate(menu_item_id=item_fries_id, quantity=2),
-                    OrderItemCreate(menu_item_id=item_shake_id, quantity=4),
+                    OrderItemCreate(menu_item_id=item_burger_id, quantity=3, confirmed_unit_price=Decimal("12.50")),
+                    OrderItemCreate(menu_item_id=item_fries_id, quantity=2, confirmed_unit_price=Decimal("4.50")),
+                    OrderItemCreate(menu_item_id=item_shake_id, quantity=4, confirmed_unit_price=Decimal("5.00")),
                 ]
             )
             order_multi = await create_order(
@@ -783,7 +911,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user_inact = await session.get(User, user_inactive_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             raised_usr = False
             try:
@@ -806,7 +934,7 @@ async def run_stage7_order_creation_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, user_active_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("12.50"))]
             )
             # Empty string
             try:

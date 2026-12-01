@@ -31,6 +31,7 @@ from app.services.order_service import (
     MenuItemCounterMismatchError,
     MenuItemNotFoundError,
     MenuItemUnavailableError,
+    OrderPriceChangedError,
     OrderCancellationNotAllowedError,
     OrderCreationError,
     OrderNotFoundError,
@@ -79,7 +80,7 @@ customer_router = APIRouter()
         401: {"description": "Could not validate credentials."},
         403: {"description": "Inactive user account or unauthorized."},
         404: {"description": "Resource not found (canteen, counter, session, or menu item)."},
-        409: {"description": "Idempotency key conflict or inactive session."},
+        409: {"description": "Idempotency conflict, inactive session, changed price, or unavailable item."},
         422: {"description": "Invalid input, missing or invalid Idempotency-Key header."},
     },
 )
@@ -151,7 +152,25 @@ async def create_order_endpoint(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     except EmptyOrderError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
-    except (OrderSessionNotFoundError, InactiveCanteenCounterError, MenuItemNotFoundError, MenuItemUnavailableError) as exc:
+    except OrderPriceChangedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "PRICE_CHANGED",
+                "message": str(exc),
+                "items": exc.items,
+            },
+        )
+    except MenuItemUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "ITEM_UNAVAILABLE",
+                "message": str(exc),
+                "items": exc.items,
+            },
+        )
+    except (OrderSessionNotFoundError, InactiveCanteenCounterError, MenuItemNotFoundError) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except OrderSessionNotActiveError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))

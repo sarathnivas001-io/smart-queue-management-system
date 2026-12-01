@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import redis.asyncio as aioredis
 import websockets
@@ -84,6 +84,40 @@ def _request_json(url: str, method: str = "GET", headers: dict | None = None, bo
         except json.JSONDecodeError:
             payload = {"detail": payload}
         return exc.code, payload
+
+
+def _request_form(url: str, form: dict[str, str]):
+    request = urllib.request.Request(
+        url,
+        data=urlencode(form).encode("utf-8"),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8.0) as response:
+            response.read()
+            return response.status, dict(response.headers)
+    except urllib.error.HTTPError as exc:
+        exc.read()
+        return exc.code, dict(exc.headers)
+
+
+def _request_with_headers(url: str, method: str = "GET", headers: dict | None = None, body: dict | None = None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request_headers = dict(headers or {})
+    if body is not None:
+        request_headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=8.0) as response:
+            return response.status, json.loads(response.read().decode("utf-8")), dict(response.headers)
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            payload = {"detail": raw}
+        return exc.code, payload, dict(exc.headers)
 
 
 def _get_json(url: str, timeout: float = 2.0) -> dict:
@@ -152,7 +186,7 @@ async def create_order(base_url: str, user: User, canteen_id: int, counter_id: i
             "Authorization": f"Bearer {create_access_token(user.id)}",
             "Idempotency-Key": idem_key,
         },
-        {"items": [{"menu_item_id": menu_item_id, "quantity": 1}], "special_instructions": "Gate 16 isolated test"},
+        {"items": [{"menu_item_id": menu_item_id, "quantity": 1, "confirmed_unit_price": "2.50"}], "special_instructions": "Gate 16 isolated test"},
     )
     if status_code != 201:
         raise AssertionError(f"Order mutation through {base_url} returned HTTP {status_code}: {response!r}")
@@ -234,19 +268,22 @@ async def run_multi_worker_verification() -> bool:
             primary = User(email=f"stage8-multi-{test_id}-primary@acceptance.test", hashed_password="not-used", full_name="Stage 8 Customer", role=UserRole.CUSTOMER, is_active=True)
             unrelated = User(email=f"stage8-multi-{test_id}-unrelated@acceptance.test", hashed_password="not-used", full_name="Stage 8 Unrelated", role=UserRole.CUSTOMER, is_active=True)
             staff = User(email=f"stage8-multi-{test_id}-staff@acceptance.test", hashed_password="not-used", full_name="Stage 8 Operator", role=UserRole.STAFF, is_active=True)
+            super_admin = User(email=f"stage8-multi-{test_id}-admin@acceptance.test", hashed_password="not-used", full_name="Stage 8 Revocation Admin", role=UserRole.SUPER_ADMIN, is_active=True)
             canteen = Canteen(name=f"Stage 8 {test_id[:10]}", code=f"G16-{test_id[:20]}", is_active=True)
-            db.add_all([primary, unrelated, staff, canteen])
+            db.add_all([primary, unrelated, staff, super_admin, canteen])
             await db.flush()
             counter = Counter(canteen_id=canteen.id, counter_number=1, name="Gate 16 Counter", is_active=True)
+            counter2 = Counter(canteen_id=canteen.id, counter_number=2, name="Gate 16 Unrelated Counter", is_active=True)
             category = Category(canteen_id=canteen.id, name="Gate 16 Category", is_active=True)
-            db.add_all([counter, category])
+            db.add_all([counter, counter2, category])
             await db.flush()
             item = MenuItem(canteen_id=canteen.id, counter_id=counter.id, category_id=category.id, name="Gate 16 Item", price=Decimal("2.50"), is_available=True)
             session = ServiceSession(counter_id=counter.id, session_name="Gate 16 Active Session", status=SessionStatus.ACTIVE, last_token_number=0, current_serving_token=0)
             assignment = CanteenStaff(user_id=staff.id, canteen_id=canteen.id, counter_id=counter.id, staff_role=StaffRole.OPERATOR, is_active=True)
-            db.add_all([item, session, assignment])
+            unrelated_assignment = CanteenStaff(user_id=staff.id, canteen_id=canteen.id, counter_id=counter2.id, staff_role=StaffRole.OPERATOR, is_active=True)
+            db.add_all([item, session, assignment, unrelated_assignment])
             await db.commit()
-            for obj in (primary, unrelated, staff, canteen, counter, category, item, session):
+            for obj in (primary, unrelated, staff, super_admin, canteen, counter, counter2, category, item, session, assignment, unrelated_assignment):
                 await db.refresh(obj)
             users = [primary, unrelated, staff]
             ids = {
@@ -255,6 +292,10 @@ async def run_multi_worker_verification() -> bool:
                 "category": category.id,
                 "item": item.id,
                 "session": session.id,
+                "counter2": counter2.id,
+                "assignment": assignment.id,
+                "unrelated_assignment": unrelated_assignment.id,
+                "super_admin": super_admin.id,
             }
 
         worker_env = os.environ.copy()
@@ -265,6 +306,10 @@ async def run_multi_worker_verification() -> bool:
             "REDIS_EVENTS_CHANNEL": channel,
             "REDIS_SINGLE_USE_TICKETS": "True",
             "REDIS_TICKET_FAIL_CLOSED": "True",
+            "RATE_LIMIT_LOGIN_PER_MINUTE": "2",
+            "RATE_LIMIT_READ_PER_MINUTE": "3",
+            "RATE_LIMIT_ADMIN_MUTATION_PER_MINUTE": "2",
+            "RATE_LIMIT_WEBSOCKET_PER_MINUTE": "100",
         })
         for index, port in enumerate((WORKER1_PORT, WORKER2_PORT), start=1):
             log_path = os.path.join(os.getcwd(), f"stage8-worker-{index}-{test_id}.log")
@@ -383,7 +428,104 @@ async def run_multi_worker_verification() -> bool:
             raise AssertionError(f"Inactive account obtained a new WebSocket ticket: HTTP {inactive_ticket_status}.")
         print("[PASS] Inactive users cannot obtain new privileged WebSocket access.")
 
-        print("[PASS] Real Redis multi-process order, auth, audience, replay, disconnect, recovery and REST reconciliation checks passed.")
+        # Real post-commit cross-worker assignment revocation and scope retention.
+        staff_ticket = await issue_ticket(WORKER_URLS[1], users[2])
+        staff_ws = await connect_ws(WORKER_URLS[1], staff_ticket)
+        await staff_ws.recv()
+        admin_headers = {"Authorization": f"Bearer {create_access_token(ids['super_admin'])}"}
+        revoke_status, revoke_response = await asyncio.to_thread(
+            _request_json,
+            f"{WORKER_URLS[0]}/api/v1/canteens/{ids['canteen']}/staff/{ids['assignment']}",
+            "PATCH", admin_headers, {"is_active": False},
+        )
+        if revoke_status != 200 or revoke_response.get("is_active") is not False:
+            raise AssertionError(f"Assignment revocation failed: HTTP {revoke_status} {revoke_response!r}")
+        await asyncio.wait_for(staff_ws.wait_closed(), timeout=5)
+        if staff_ws.close_code != 1008:
+            raise AssertionError(f"Cross-worker socket closed with unexpected code {staff_ws.close_code}.")
+        print("[PASS] Post-commit assignment revocation closed the affected socket on the other worker.")
+
+        staff_headers = {"Authorization": f"Bearer {create_access_token(users[2].id)}"}
+        denied_status, _ = await asyncio.to_thread(
+            _request_json,
+            f"{WORKER_URLS[1]}/api/v1/canteens/{ids['canteen']}/counters/{ids['counter']}/sessions?page=1&size=5",
+            "GET", staff_headers, None,
+        )
+        allowed_status, _ = await asyncio.to_thread(
+            _request_json,
+            f"{WORKER_URLS[1]}/api/v1/canteens/{ids['canteen']}/counters/{ids['counter2']}/sessions?page=1&size=5",
+            "GET", staff_headers, None,
+        )
+        if denied_status != 403 or allowed_status != 200:
+            raise AssertionError(f"Revoked/unrelated REST scopes returned {denied_status}/{allowed_status}.")
+        print("[PASS] Revoked REST scope is denied while the unrelated active counter assignment remains valid.")
+
+        # A reconnect checks current assignments. Stale staff recipient arrays
+        # are reauthorized at the delivery worker immediately before delivery.
+        staff_ticket = await issue_ticket(WORKER_URLS[1], users[2])
+        async with await connect_ws(WORKER_URLS[1], staff_ticket) as reconnected_staff:
+            await reconnected_staff.recv()
+            stale_envelope = {
+                "event_id": str(uuid.uuid4()), "event_type": "dual.worker.test",
+                "recipient_user_ids": [users[2].id],
+                "payload": {"type": "revocation.test", "data": {"counter_id": ids["counter"]}},
+                "staff_scope": {"canteen_id": ids["canteen"], "counter_id": ids["counter"]},
+            }
+            await redis_client.publish(channel, json.dumps(stale_envelope))
+            await assert_no_event(reconnected_staff, "staff after revoked-scope stale recipient publication")
+            valid_envelope = {
+                "event_id": str(uuid.uuid4()), "event_type": "dual.worker.test",
+                "recipient_user_ids": [users[2].id],
+                "payload": {"type": "revocation.test", "data": {"counter_id": ids["counter2"]}},
+                "staff_scope": {"canteen_id": ids["canteen"], "counter_id": ids["counter2"]},
+            }
+            await redis_client.publish(channel, json.dumps(valid_envelope))
+            valid_event = json.loads(await asyncio.wait_for(reconnected_staff.recv(), timeout=5))
+            if valid_event.get("data", {}).get("counter_id") != ids["counter2"]:
+                raise AssertionError("Reconnected staff socket received an incorrectly scoped event.")
+        print("[PASS] Stale event scope was rejected and unrelated assignment events remained available.")
+
+        # Four requests through two workers share the same per-user bucket.
+        unrelated_headers = {"Authorization": f"Bearer {create_access_token(users[1].id)}"}
+        read_results = []
+        for worker in (0, 1, 0, 1):
+            code, _, response_headers = await asyncio.to_thread(
+                _request_with_headers,
+                f"{WORKER_URLS[worker]}/api/v1/orders/me?page=1&size=5",
+                "GET", unrelated_headers, None,
+            )
+            read_results.append((code, response_headers))
+        if [code for code, _ in read_results] != [200, 200, 200, 429] or not read_results[-1][1].get("Retry-After"):
+            raise AssertionError(f"Cross-worker authenticated-read rate limit failed: {read_results!r}")
+        print("[PASS] Shared authenticated-read limit returned HTTP 429 and Retry-After across workers.")
+
+        admin_first, _, _ = await asyncio.to_thread(
+            _request_with_headers,
+            f"{WORKER_URLS[0]}/api/v1/canteens/{ids['canteen']}/staff/{ids['unrelated_assignment']}",
+            "PATCH", admin_headers, {"is_active": False},
+        )
+        admin_second, _, admin_headers_second = await asyncio.to_thread(
+            _request_with_headers,
+            f"{WORKER_URLS[1]}/api/v1/canteens/{ids['canteen']}/staff/{ids['unrelated_assignment']}",
+            "PATCH", admin_headers, {"is_active": True},
+        )
+        if admin_first != 200 or admin_second != 429 or not admin_headers_second.get("Retry-After"):
+            raise AssertionError(f"Shared admin mutation limit failed: {admin_first}/{admin_second}.")
+        print("[PASS] Shared administrator mutation limit returned HTTP 429 and Retry-After across workers.")
+
+        login_results = []
+        for worker in (0, 1, 0):
+            code, headers = await asyncio.to_thread(
+                _request_form,
+                f"{WORKER_URLS[worker]}/api/v1/auth/login",
+                {"username": f"missing-{test_id}@acceptance.test", "password": "wrong-password"},
+            )
+            login_results.append((code, headers))
+        if [code for code, _ in login_results] != [401, 401, 429] or not login_results[-1][1].get("Retry-After"):
+            raise AssertionError(f"Shared login account/IP limit failed: {[code for code, _ in login_results]!r}")
+        print("[PASS] Shared login account/IP limit returned HTTP 429 and Retry-After across workers.")
+
+        print("[PASS] Real Redis multi-process order, auth, audience, revocation, rate limits, reconnect, and recovery checks passed.")
         return True
     finally:
         for process in processes:
@@ -402,7 +544,7 @@ async def run_multi_worker_verification() -> bool:
 
         if ids:
             async with session_factory() as db:
-                user_ids = [user.id for user in users]
+                user_ids = [user.id for user in users] + ([ids["super_admin"]] if "super_admin" in ids else [])
                 order_ids = select(Order.id).where(Order.user_id.in_(user_ids))
                 await db.execute(delete(OrderItem).where(OrderItem.order_id.in_(order_ids)))
                 await db.execute(delete(Order).where(Order.user_id.in_(user_ids)))
@@ -411,6 +553,7 @@ async def run_multi_worker_verification() -> bool:
                 await db.execute(delete(MenuItem).where(MenuItem.id == ids["item"]))
                 await db.execute(delete(Category).where(Category.id == ids["category"]))
                 await db.execute(delete(Counter).where(Counter.id == ids["counter"]))
+                await db.execute(delete(Counter).where(Counter.id == ids["counter2"]))
                 await db.execute(delete(Canteen).where(Canteen.id == ids["canteen"]))
                 await db.execute(delete(User).where(User.id.in_(user_ids)))
                 await db.commit()

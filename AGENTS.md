@@ -26,10 +26,27 @@
 2. Inspect affected implementation, callers, API contract, migrations, and tests. Record assumptions and verification dependencies.
 3. Propose one milestone/stage at a time with scope, acceptance criteria, dependencies, risks, and gates. Obtain explicit user approval before implementing each stage. Approval for one stage does not approve later stages.
 4. Implement only the approved scope. Preserve unrelated user changes and do not advance stages automatically.
-5. Run applicable regression checks after every implementation stage, in an isolated test environment. If a suite targets a development database or cannot be isolated, stop and report the blocker rather than running it unsafely.
+5. After an implementation change, run relevant targeted regression checks in an isolated test environment. Run the full regression at milestone closure, after significant integration changes, or when explicitly required. If a suite cannot be isolated, stop and report the blocker rather than running it unsafely.
 6. Do not bypass verification gates. A PASS requires evidence meeting the criteria. Distinguish static inspection, automated testing, browser acceptance, and live infrastructure verification.
 7. Update docs and progress with verified behavior and exact check results. Report blockers, errors, skipped checks, risks, pending requirements, and the next approval needed.
 
+## Efficient task execution
+
+- Inspect only files relevant to the current task; do not repeatedly audit the entire codebase.
+- Reuse verified project context, prior test evidence and unchanged documentation when still applicable. Re-read only the parts made relevant by new work or changed evidence.
+- Run targeted tests after individual changes. Reserve the full regression suite for milestone closure, significant integration changes, or an explicit user request.
+- Run browser tests when UI behavior changes or browser acceptance criteria require them. Run live Redis tests when distributed behavior changes or a gate requires fresh live evidence.
+- Give test and verification commands bounded timeouts. For long commands, use finite polling intervals and report a timeout rather than waiting indefinitely. Never wait indefinitely on a persistent server; bound startup/health checks and stop only processes launched for the task.
+- Avoid repeated retries after the same command failure. Diagnose once, make a safe alternative attempt when appropriate, then report recurring failures and their impact.
+- Continue authorized independent work when another requirement is blocked; record what is blocked and what is needed.
+- Keep implementation reports concise. Update project records at meaningful checkpoints with verified outcomes, blockers and pending requirements.
+- These efficiency rules do not relax security, data isolation, regression, browser acceptance, distributed-runtime, approval, or other mandatory verification gates.
+
+## Limited consolidated authorization: pre-Milestone 10 (2026-11-30)
+
+The user explicitly authorized in the 2026-11-30 consolidated completion request the remaining documented pre-Milestone 10 remediation scope: G09 checkout consistency, G10 assignment revocation, G18 shared rate limiting, G06/G11 isolated browser acceptance, applicable G16 live verification, local G19 production-readiness controls/specification, and closure of other documented mandatory pre-M10 gates. This authorization waives a separate approval between stages only within that scope. Continue one stage at a time, with inspection, regression/security verification, documentation and local commits; do not begin Milestone 10 feature work.
+
+This limited authorization does not permit destructive changes to existing user/development data, development or production migrations, system-wide installations/services/configuration, administrator-level OS changes, major architectural changes outside the approved scope, paid/external infrastructure, public deployment, remote Git operations, or material changes to approved business/security policies. Stop for separate approval when any such action is required. Normal stage approval requirements remain in force for future milestones and work outside this pre-M10 scope.
 ## Project records and recovery
 
 - PROJECT_CONTEXT.md — verified architecture and feature/environment notes.
@@ -46,13 +63,13 @@ When records conflict, preserve the conflict and evidence; do not choose an unsu
 
 ## Tests and verification
 
-- Consolidated regression: python backend/run_all_tests.py (48 standard suites: 44 backend scripts and 4 frontend utility/contract suites; optional infrastructure suite is separate).
+- Consolidated regression: `python backend/run_all_tests.py` runs 50 standard suites (45 backend scripts and 5 frontend utility/contract suites); the real multi-worker infrastructure harness is optional and separate. Before running, set `DATABASE_URL` to a disposable `sqms_test_*` database and set `SQMS_TEST_API_BASE` to an explicitly selected credential-free loopback API on a non-default port. The runner refuses to fall back to `backend/.env`'s database unless it is test-named, or to a default API port.
 - Original subset: python backend/run_all_tests.py --original-only.
-- Optional Redis/multi-worker integration: python backend/run_all_tests.py --include-infra. It verifies two Uvicorn processes, Pub/Sub delivery, recipient isolation and ticket replay. It requires a `sqms_test_*` database plus loopback Redis on a dedicated non-default port and logical DB; it refuses to drop schemas or use the default persistent Redis port.
+- Optional Redis/multi-worker integration: `python backend/run_all_tests.py --include-infra`. It verifies two Uvicorn processes, Pub/Sub delivery, recipient isolation, ticket replay, and the added shared-limit/revocation live assertions. It requires a `sqms_test_*` database plus a deliberately launched loopback Redis-compatible service on a dedicated non-default port and logical DB; it refuses to drop schemas or use the default persistent Redis port. Do not report live assertions as passed when the service is unavailable.
 - Frontend utility: node frontend/test_pagination_utils.mjs.
-- Frontend contract regressions: node frontend/test_order_item_amounts.mjs, node frontend/test_admin_menu_management_contract.mjs, and node frontend/test_order_tracking_session_lookup.mjs.
+- Frontend contract regressions: `node frontend/test_order_item_amounts.mjs`, `node frontend/test_admin_menu_management_contract.mjs`, `node frontend/test_order_tracking_session_lookup.mjs`, and `node frontend/test_order_price_confirmation.mjs`.
 - Frontend build: from frontend/, npm run build. Vite currently warns that the JS chunk exceeds 500 kB; record it. Use safe output when preserving existing generated files.
 - No frontend test or lint script is defined in package.json. Do not report either as run.
 - Backend tests are custom executable suites, not a pytest-discovered suite. Several read DATABASE_URL; inspect setup/cleanup and target before execution. A test name does not establish safety.
 
-Record exact commands, exit codes, counts, failures, warnings, skips, environment limits, and cleanup. Historical results must be sourced and labeled historical. Never overwrite/discard user work, reset, or push. Initialize Git only with explicit approval; the local baseline was authorized on 2026-11-30. Do not create a remote without separate approval. Report blockers and pending requirements with impact and what is needed next.
+The 48-suite / 1,212-check full pass is a historical baseline and does not replace results from the current 50-suite runner. Record exact commands, exit codes, counts, failures, warnings, skips, environment limits, and cleanup. Historical results must be sourced and labeled historical. Never overwrite/discard user work, reset, or push. Initialize Git only with explicit approval; the local baseline was authorized on 2026-11-30. Do not create a remote without separate approval. Report blockers and pending requirements with impact and what is needed next.

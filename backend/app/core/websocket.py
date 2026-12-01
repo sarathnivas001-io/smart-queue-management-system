@@ -66,6 +66,18 @@ class ConnectionManager:
                     self._connections.pop(user_id, None)
         logger.debug("Deregistered WebSocket connection for user_id=%s", user_id)
 
+    async def disconnect_user(self, user_id: int, code: int = 1008, reason: str = "Authorization changed") -> None:
+        """Close every local socket after a cross-worker authorization change."""
+        async with self._lock:
+            sockets = list(self._connections.get(user_id, set()))
+        for websocket in sockets:
+            try:
+                await websocket.close(code=code, reason=reason)
+            except Exception as exc:
+                logger.debug("Socket close failed for user_id=%s: %s", user_id, type(exc).__name__)
+            finally:
+                await self.disconnect(websocket, user_id)
+
     async def send_personal_message(self, message: dict[str, Any] | str, user_id: int) -> None:
         """
         Sends a message to all active WebSocket connections belonging to user_id.

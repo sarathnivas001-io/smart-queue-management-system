@@ -51,6 +51,7 @@ from app.core.redis import RedisManager, redis_manager
 from app.core.security import create_access_token, create_websocket_ticket, get_password_hash_sync
 from app.core.websocket import ConnectionManager, connection_manager
 from app.database import get_db
+import app.database as app_database
 from app.main import app as fastapi_app
 from app.models.base import Base
 from app.models.canteen import Canteen, Counter
@@ -98,6 +99,7 @@ async def call_asgi_http(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
     headers_list: list[tuple[bytes, bytes]] = [
         (k.encode("utf-8"), v.encode("utf-8")) for k, v in headers_dict.items()
@@ -179,7 +181,7 @@ class ASGIWebSocketClient:
             "path": self.path,
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
-            "headers": [],
+            "headers": [(b"host", b"localhost")],
             "client": ("127.0.0.1", 12345),
             "server": ("testserver", 80),
         }
@@ -279,6 +281,8 @@ async def run_stage8_reliability_tests():
         class_=AsyncSession,
         expire_on_commit=False,
     )
+    original_session_local = app_database.AsyncSessionLocal
+    app_database.AsyncSessionLocal = TestSessionLocal
 
     async def override_get_db():
         async with TestSessionLocal() as session:
@@ -578,7 +582,7 @@ async def run_stage8_reliability_tests():
 
         order_url = f"/api/v1/canteens/{c1_id}/counters/{cnt1_id}/sessions/{sess1_id}/orders"
         key_9 = "rel-order-key-009"
-        create_payload = {"items": [{"menu_item_id": item1_id, "quantity": 1}]}
+        create_payload = {"items": [{"menu_item_id": item1_id, "quantity": 1, "confirmed_unit_price": "15.00"}]}
 
         st9, _, resp9 = await call_asgi_http(
             "POST",
@@ -928,6 +932,7 @@ async def run_stage8_reliability_tests():
                 pass
         await redis_manager.close()
         fastapi_app.dependency_overrides.clear()
+        app_database.AsyncSessionLocal = original_session_local
         await test_engine.dispose()
         async with admin_engine.begin() as conn:
             await conn.execute(text(f"DROP SCHEMA IF EXISTS {TEST_SCHEMA} CASCADE;"))

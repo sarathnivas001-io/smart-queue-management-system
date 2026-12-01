@@ -89,6 +89,7 @@ async def call_asgi(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
 
     headers_list: list[tuple[bytes, bytes]] = [
@@ -698,7 +699,7 @@ async def run_stage7_order_retrieval_tests():
 
         # Test 25: Existing order creation and replay behavior remain unchanged
         payload_new = {
-            "items": [{"menu_item_id": item_burger_id, "quantity": 1}],
+            "items": [{"menu_item_id": item_burger_id, "quantity": 1, "confirmed_unit_price": "12.00"}],
             "special_instructions": "Fresh order test",
         }
         h_post = {**h_alice, "Idempotency-Key": "key-stage74-test-create"}

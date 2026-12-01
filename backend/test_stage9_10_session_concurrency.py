@@ -20,6 +20,7 @@ import asyncio
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
+from test_support.order_confirmation import attach_confirmed_prices
 import os
 import sys
 import time
@@ -38,7 +39,8 @@ from app.models.order import Order, OrderItem
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 
-API_BASE = "http://127.0.0.1:8000/api/v1"
+from test_support.safety import require_isolated_test_api_base
+API_BASE = require_isolated_test_api_base()
 passed = 0
 failed = 0
 
@@ -61,6 +63,8 @@ def api_request(method, path, data=None, token=None, headers=None):
     if headers:
         req_headers.update(headers)
 
+    if data is not None and method.upper() == "POST" and path.rstrip("/").endswith("/orders"):
+        data = attach_confirmed_prices(data)
     body = json.dumps(data).encode("utf-8") if data is not None else None
     req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
 
@@ -489,7 +493,7 @@ async def run_session_concurrency_suite():
         c, ord_fail = api_request(
             "POST",
             f"/canteens/{c_a_id}/counters/{ctr1_id}/sessions/{s_c_id}/orders",
-            data={"items": [{"menu_item_id": 999999, "quantity": 1}]},
+            data={"items": [{"menu_item_id": 999999, "quantity": 1, "confirmed_unit_price": "1.00"}]},
             token=t_cust1,
             headers={"Idempotency-Key": f"rb_fail_{ts}"},
         )

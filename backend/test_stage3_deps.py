@@ -53,6 +53,8 @@ async def call_asgi(
     if headers:
         for k, v in headers.items():
             headers_list.append((k.lower().encode(), v.encode()))
+    if not any(key == b"host" for key, _ in headers_list):
+        headers_list.append((b"host", b"localhost"))
 
     status_code = 0
     resp_headers: dict[str, str] = {}

@@ -86,6 +86,7 @@ async def call_asgi_http(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
     headers_list: list[tuple[bytes, bytes]] = [
         (k.encode("utf-8"), v.encode("utf-8")) for k, v in headers_dict.items()
@@ -167,7 +168,7 @@ class ASGIWebSocketClient:
             "path": self.path,
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
-            "headers": [],
+            "headers": [(b"host", b"localhost")],
             "client": ("127.0.0.1", 12345),
             "server": ("testserver", 80),
         }

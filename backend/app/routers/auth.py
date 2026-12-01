@@ -1,12 +1,14 @@
 """Authentication API Router for the Smart Queue Management System."""
 
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user
 from app.core.security import create_access_token
+from app.core.config import settings
+from app.core.rate_limit import limit_login
 from app.database import get_db
 from app.models.user import User
 from app.schemas.auth import Token, UserRegister, UserResponse
@@ -82,6 +84,7 @@ async def register(
     },
 )
 async def login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ) -> Token:
@@ -92,6 +95,8 @@ async def login(
     - Issues signed JWT token containing user ID as the subject.
     """
     normalized_email = form_data.username.strip().lower()
+    if settings.RATE_LIMIT_ENABLED:
+        await limit_login(request, normalized_email)
     user = await authenticate_user(
         db=db,
         email=normalized_email,

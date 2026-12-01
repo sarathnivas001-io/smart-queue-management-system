@@ -6,7 +6,7 @@ Verifies Gap GC-02 and GC-03 requirements:
 2. Validates cart item on page 2 (>100 items) of catalog via item-detail endpoint.
 3. Multi-item cart spanning multiple catalog pages validates and orders successfully.
 4. Duplicate items or item detail calls resolve authoritatively.
-5. Unavailable item (is_available=False) is rejected (HTTP 404 on customer detail, 404 on order).
+5. Unavailable item (is_available=False) is hidden from customer detail and returns a structured HTTP 409 at checkout.
 6. Counter-reassigned item rejected against old counter (HTTP 400).
 7. Price drift detection: authoritative database price governs order snapshot.
 8. Historical order integrity: post-order price changes do not alter committed orders.
@@ -21,6 +21,7 @@ import asyncio
 from datetime import datetime, timezone, time as dt_time
 from decimal import Decimal
 import json
+from test_support.order_confirmation import attach_confirmed_prices
 import os
 import sys
 import time
@@ -40,7 +41,8 @@ from app.models.order import Order, OrderItem
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 
-API_BASE = "http://127.0.0.1:8000/api/v1"
+from test_support.safety import require_isolated_test_api_base
+API_BASE = require_isolated_test_api_base()
 passed = 0
 failed = 0
 
@@ -63,6 +65,8 @@ def api_request(method, path, data=None, token=None, headers=None):
     if headers:
         req_headers.update(headers)
 
+    if data is not None and method.upper() == "POST" and path.rstrip("/").endswith("/orders"):
+        data = attach_confirmed_prices(data)
     body = json.dumps(data).encode("utf-8") if data is not None else None
     req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
 
@@ -204,7 +208,7 @@ async def run_cart_revalidation_pagination_tests():
     code, _ = api_request("GET", f"/canteens/{canteen_id}/items/{item_to_disable_id}", token=token_cust)
     assert_test(code == 404, "Customer detail lookup returns HTTP 404 for deactivated menu item")
 
-    # 6. Attempting to order the disabled item fails with HTTP 404
+    # 6. Attempting to order the disabled item returns a checkout conflict
     code, err_ord = api_request(
         "POST",
         f"/canteens/{canteen_id}/counters/{counter_1_id}/sessions/{session_1_id}/orders",
@@ -212,7 +216,7 @@ async def run_cart_revalidation_pagination_tests():
         token=token_cust,
         headers={"Idempotency-Key": f"idemp_dis_{ts}"},
     )
-    assert_test(code == 404, "Order placement for unavailable item rejected with HTTP 404")
+    assert_test(code == 409 and err_ord.get("detail", {}).get("code") == "ITEM_UNAVAILABLE", "Unavailable item rejected with structured HTTP 409")
 
     # 7. Counter reassignment test: Admin moves Item #115 to Counter 2
     code, _ = api_request("PATCH", f"/canteens/{canteen_id}/items/{item_to_reassign_id}", data={"counter_id": counter_2_id}, token=token_admin)
@@ -234,7 +238,7 @@ async def run_cart_revalidation_pagination_tests():
     code, ord_orig = api_request(
         "POST",
         f"/canteens/{canteen_id}/counters/{counter_1_id}/sessions/{session_1_id}/orders",
-        data={"items": [{"menu_item_id": item_page2_id, "quantity": 3}]},
+        data={"items": [{"menu_item_id": item_page2_id, "quantity": 3, "confirmed_unit_price": "10.00"}]},
         token=token_cust,
         headers={"Idempotency-Key": idemp_ambig},
     )
@@ -250,7 +254,7 @@ async def run_cart_revalidation_pagination_tests():
     code, ord_replay = api_request(
         "POST",
         f"/canteens/{canteen_id}/counters/{counter_1_id}/sessions/{session_1_id}/orders",
-        data={"items": [{"menu_item_id": item_page2_id, "quantity": 3}]},
+        data={"items": [{"menu_item_id": item_page2_id, "quantity": 3, "confirmed_unit_price": "10.00"}]},
         token=token_cust,
         headers={"Idempotency-Key": idemp_ambig},
     )

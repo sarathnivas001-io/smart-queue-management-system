@@ -45,6 +45,7 @@ from app.core.config import settings
 from app.core.security import create_access_token, create_websocket_ticket, get_password_hash_sync
 from app.core.websocket import connection_manager
 from app.database import get_db
+import app.database as app_database
 from app.main import app as fastapi_app
 from app.models.base import Base
 from app.models.canteen import Canteen, Counter
@@ -86,6 +87,7 @@ async def call_asgi_http(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
     headers_list: list[tuple[bytes, bytes]] = [
         (k.encode("utf-8"), v.encode("utf-8")) for k, v in headers_dict.items()
@@ -167,7 +169,7 @@ class ASGIWebSocketClient:
             "path": self.path,
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
-            "headers": [],
+            "headers": [(b"host", b"localhost")],
             "client": ("127.0.0.1", 12345),
             "server": ("testserver", 80),
         }
@@ -278,6 +280,8 @@ async def run_stage8_staff_events_tests():
         class_=AsyncSession,
         expire_on_commit=False,
     )
+    original_session_local = app_database.AsyncSessionLocal
+    app_database.AsyncSessionLocal = TestSessionLocal
 
     async def override_get_db():
         async with TestSessionLocal() as session:
@@ -548,6 +552,13 @@ async def run_stage8_staff_events_tests():
             assert ack["user_id"] == user_id
             return client, ack
 
+        async def assert_staff_socket_denied(user_id: int) -> None:
+            ticket = create_websocket_ticket(user_id)
+            client = ASGIWebSocketClient(fastapi_app, "/ws", query_string=f"ticket={ticket}".encode("utf-8"))
+            ok, response = await client.connect()
+            assert ok is False and response.get("code") == 1008
+            await client.close()
+
         # Connect sockets for all test users (initialized safely to None)
         ws_super = ws_c1_admin = ws_c1_mgr = ws_op_cnt1 = ws_op_cnt2 = None
         ws_op_c2_cnt3 = ws_cashier_cnt1 = ws_inactive = ws_unassigned = None
@@ -560,8 +571,9 @@ async def run_stage8_staff_events_tests():
         ws_op_cnt2, _ = await connect_user_ws(uid_op_cnt2)
         ws_op_c2_cnt3, _ = await connect_user_ws(uid_op_c2_cnt3)
         ws_cashier_cnt1, _ = await connect_user_ws(uid_cashier_cnt1)
-        ws_inactive, _ = await connect_user_ws(uid_inactive)
-        ws_unassigned, _ = await connect_user_ws(uid_unassigned)
+        await assert_staff_socket_denied(uid_inactive)
+        await assert_staff_socket_denied(uid_unassigned)
+        ws_inactive = ws_unassigned = None
         ws_multi, _ = await connect_user_ws(uid_multi)
         ws_alice, _ = await connect_user_ws(uid_alice)
         ws_bob, _ = await connect_user_ws(uid_bob)
@@ -584,6 +596,7 @@ async def run_stage8_staff_events_tests():
                 {
                     "menu_item_id": item1_id,
                     "quantity": 2,
+                    "confirmed_unit_price": "150.00",
                     "notes": "No onions",
                 }
             ],
@@ -679,13 +692,13 @@ async def run_stage8_staff_events_tests():
         assert await ws_op_c2_cnt3.has_message() is False
         print("[PASS] Test 4: Staff in Canteen 2 does not receive Canteen 1 events.")
 
-        # 8: Inactive staff assignment receives no event
-        assert await ws_inactive.has_message() is False
-        print("[PASS] Test 8: Inactive staff assignment receives no events.")
+        # 8: Inactive staff cannot establish a live subscription
+        assert ws_inactive is None
+        print("[PASS] Test 8: Inactive staff assignment is denied at the WebSocket handshake.")
 
-        # 9: Unassigned staff member receives no event
-        assert await ws_unassigned.has_message() is False
-        print("[PASS] Test 9: Unassigned staff receives no events.")
+        # 9: Unassigned staff cannot establish a live subscription
+        assert ws_unassigned is None
+        print("[PASS] Test 9: Unassigned staff is denied at the WebSocket handshake.")
 
         # Other customer receives no event
         assert await ws_bob.has_message() is False
@@ -938,7 +951,7 @@ async def run_stage8_staff_events_tests():
             "POST",
             order_url_c2,
             headers={**h_bob, "Idempotency-Key": order_key_bob},
-            json_data={"items": [{"menu_item_id": item3_id, "quantity": 1}]},
+            json_data={"items": [{"menu_item_id": item3_id, "quantity": 1, "confirmed_unit_price": "120.00"}]},
         )
         assert st_bob == 201
 
@@ -1005,6 +1018,7 @@ async def run_stage8_staff_events_tests():
                 except Exception:
                     pass
         fastapi_app.dependency_overrides.clear()
+        app_database.AsyncSessionLocal = original_session_local
         await test_engine.dispose()
         async with admin_engine.begin() as conn:
             await conn.execute(text("DROP SCHEMA IF EXISTS sqms_test_stage8_staff_events CASCADE;"))

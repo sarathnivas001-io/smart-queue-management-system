@@ -88,6 +88,9 @@ async def call_asgi(
         req_body = urlencode(form_data).encode("utf-8")
         headers_dict["content-type"] = "application/x-www-form-urlencoded"
 
+    # TrustedHostMiddleware validates a real Host header; include the host a
+    # normal ASGI server supplies instead of constructing an incomplete scope.
+    headers_dict.setdefault("host", "localhost")
     headers_dict["content-length"] = str(len(req_body))
 
     headers_list: list[tuple[bytes, bytes]] = [
@@ -274,13 +277,22 @@ async def run_stage7_idempotency_tests():
 
         base_url = f"/api/v1/canteens/{canteen_id}/counters/{counter_id}/sessions/{session_id}/orders"
 
+        status_c, _, body_missing_confirmation = await call_asgi(
+            "POST",
+            base_url,
+            headers={**headers_alice, "Idempotency-Key": "missing-confirmed-price"},
+            json_data={"items": [{"menu_item_id": item_burger_id, "quantity": 1}]},
+        )
+        assert status_c == 422, f"Expected 422 when confirmed price is missing, got {status_c}: {body_missing_confirmation}"
+        print("[PASS] API rejects order items without customer-confirmed unit prices.")
+
         # ======================================================================
         # TEST 1: First request creates an order (201)
         # ======================================================================
         payload_1 = {
             "items": [
-                {"menu_item_id": item_burger_id, "quantity": 2, "notes": "No onions"},
-                {"menu_item_id": item_fries_id, "quantity": 1, "notes": None},
+                {"menu_item_id": item_burger_id, "confirmed_unit_price": "15.00", "quantity": 2, "notes": "No onions"},
+                {"menu_item_id": item_fries_id, "confirmed_unit_price": "5.00", "quantity": 1, "notes": None},
             ],
             "special_instructions": "Table 12",
         }
@@ -304,6 +316,33 @@ async def run_stage7_idempotency_tests():
         assert body_2["token_number"] == 1
         assert body_2["total_amount"] == "35.00"
         print("[PASS] Test 2: Same key and same payload returns original order (200).")
+
+        async with TestSessionLocal() as session:
+            burger = await session.get(MenuItem, item_burger_id)
+            burger.price = Decimal("15.75")
+            await session.commit()
+        stale_key_headers = {**headers_alice, "Idempotency-Key": "stale-confirmation-key"}
+        status_c, _, stale_price_body = await call_asgi(
+            "POST", base_url, headers=stale_key_headers, json_data=payload_1
+        )
+        assert status_c == 409, f"Expected 409 for changed price, got {status_c}: {stale_price_body}"
+        detail = stale_price_body.get("detail", {})
+        assert detail.get("code") == "PRICE_CHANGED"
+        assert detail["items"][0]["confirmed_unit_price"] == "15.00"
+        assert detail["items"][0]["current_unit_price"] == "15.75"
+        async with TestSessionLocal() as session:
+            sess = await session.get(ServiceSession, session_id)
+            assert sess.last_token_number == 1, "Price conflict allocated a queue token."
+            burger = await session.get(MenuItem, item_burger_id)
+            burger.price = Decimal("15.00")
+            await session.commit()
+        print("[PASS] Changed price returns updated 409 details without creating an order or token.")
+
+        status_c, _, replay_after_catalog_change = await call_asgi(
+            "POST", base_url, headers=h1, json_data=payload_1
+        )
+        assert status_c == 200 and replay_after_catalog_change["total_amount"] == "35.00"
+        print("[PASS] Idempotent replay preserves the original confirmed order after a catalog price change.")
 
         # ======================================================================
         # TEST 3: Replay does not allocate another token
@@ -329,8 +368,8 @@ async def run_stage7_idempotency_tests():
         # ======================================================================
         payload_diff_qty = {
             "items": [
-                {"menu_item_id": item_burger_id, "quantity": 5, "notes": "No onions"},  # qty 5 != 2
-                {"menu_item_id": item_fries_id, "quantity": 1, "notes": None},
+                {"menu_item_id": item_burger_id, "confirmed_unit_price": "15.00", "quantity": 5, "notes": "No onions"},  # qty 5 != 2
+                {"menu_item_id": item_fries_id, "confirmed_unit_price": "5.00", "quantity": 1, "notes": None},
             ],
             "special_instructions": "Table 12",
         }
@@ -344,7 +383,7 @@ async def run_stage7_idempotency_tests():
         # ======================================================================
         payload_diff_item = {
             "items": [
-                {"menu_item_id": item_fries_id, "quantity": 2, "notes": "No onions"},  # fries instead of burger
+                {"menu_item_id": item_fries_id, "confirmed_unit_price": "5.00", "quantity": 2, "notes": "No onions"},  # fries instead of burger
             ],
             "special_instructions": "Table 12",
         }
@@ -357,8 +396,8 @@ async def run_stage7_idempotency_tests():
         # ======================================================================
         payload_diff_notes = {
             "items": [
-                {"menu_item_id": item_burger_id, "quantity": 2, "notes": "Extra spicy onions"},  # changed notes
-                {"menu_item_id": item_fries_id, "quantity": 1, "notes": None},
+                {"menu_item_id": item_burger_id, "confirmed_unit_price": "15.00", "quantity": 2, "notes": "Extra spicy onions"},  # changed notes
+                {"menu_item_id": item_fries_id, "confirmed_unit_price": "5.00", "quantity": 1, "notes": None},
             ],
             "special_instructions": "Table 12",
         }
@@ -371,8 +410,8 @@ async def run_stage7_idempotency_tests():
         # ======================================================================
         payload_diff_spec = {
             "items": [
-                {"menu_item_id": item_burger_id, "quantity": 2, "notes": "No onions"},
-                {"menu_item_id": item_fries_id, "quantity": 1, "notes": None},
+                {"menu_item_id": item_burger_id, "confirmed_unit_price": "15.00", "quantity": 2, "notes": "No onions"},
+                {"menu_item_id": item_fries_id, "confirmed_unit_price": "5.00", "quantity": 1, "notes": None},
             ],
             "special_instructions": "Takeout please",  # changed special_instructions
         }
@@ -425,7 +464,7 @@ async def run_stage7_idempotency_tests():
         # and both return the same order ID
         # ======================================================================
         race_payload = {
-            "items": [{"menu_item_id": item_burger_id, "quantity": 1}],
+            "items": [{"menu_item_id": item_burger_id, "confirmed_unit_price": "15.00", "quantity": 1}],
             "special_instructions": "Race test",
         }
         h_race = {**headers_alice, "Idempotency-Key": "key-race-identical-001"}
@@ -455,10 +494,10 @@ async def run_stage7_idempotency_tests():
 
         h_race_diff = {**headers_alice, "Idempotency-Key": "key-race-diff-payload-002"}
         payload_diff_a = {
-            "items": [{"menu_item_id": item_burger_id, "quantity": 1}],
+            "items": [{"menu_item_id": item_burger_id, "confirmed_unit_price": "15.00", "quantity": 1}],
         }
         payload_diff_b = {
-            "items": [{"menu_item_id": item_burger_id, "quantity": 4}],  # different quantity!
+            "items": [{"menu_item_id": item_burger_id, "confirmed_unit_price": "15.00", "quantity": 4}],  # different quantity!
         }
 
         diff_a, diff_b = await asyncio.gather(
@@ -485,7 +524,7 @@ async def run_stage7_idempotency_tests():
         async with TestSessionLocal() as session:
             user = await session.get(User, alice_id)
             order_data = OrderCreate(
-                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1)]
+                items=[OrderItemCreate(menu_item_id=item_burger_id, quantity=1, confirmed_unit_price=Decimal("15.00"))]
             )
             # Patch db.commit to raise an IntegrityError for an unrelated constraint
             original_commit = session.commit

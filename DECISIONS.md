@@ -1,78 +1,66 @@
 # SQMS Architectural Decisions and Constraints
 
-This register distinguishes existing constraints, approved policies, and open proposals.
+This register distinguishes established constraints, approved policy, and open requirements.
 
-## Confirmed constraints
+## Confirmed architectural and data rules
 
 | Decision | Basis |
 |---|---|
-| Preserve existing modular monolith | React/Vite frontend and FastAPI/Python backend in source; user says continue without rebuilding. |
-| Frontend JavaScript/JSX only; no TypeScript | User instruction and current .js/.jsx source. |
-| Preserve Python backend | Existing code, dependencies and migrations. |
-| PostgreSQL is authoritative | Async SQLAlchemy, PostgreSQL migrations/constraints, service persistence. |
-| Validate price/availability server-side | Order service reads menu data and calculates Decimal totals. |
-| Token allocation stays in caller transaction | queue_service.allocate_next_token uses atomic update and does not commit. |
-| Order/item snapshots persist transactionally | Order service commits order and order items after allocation; item name/price/subtotal snapshots are stored. |
-| Keep idempotency/fingerprint behavior | Order model/service and unique key constraint. |
-| No independent token allocation commit | Explicit service contract; preserve. |
-| Enforce backend RBAC/resource scope | core/deps.py and routers/services; frontend guards are not security. |
-| Preserve historical order/session integrity | Restrictive FKs, item snapshots, lifecycle rules and safe closure. |
-| Reuse Redis/WebSocket design | Existing Redis fanout, ticket, connection manager and reconnecting client. |
-| Redis Pub/Sub is not durable event storage | PostgreSQL remains source of truth; REST reconciliation follows reconnect. |
-| Avoid unnecessary dependencies/architecture changes | User restriction and existing stack. |
-| Verification uses disposable PostgreSQL and isolated local services | The 2026-11-30 authorized test setup; development DB `sqms_db` was not modified. |
+| Preserve the existing modular monolith | React/Vite frontend; FastAPI/Python backend; PostgreSQL, async SQLAlchemy, and Alembic. |
+| Frontend JavaScript/JSX only | User instruction and existing `.js`/`.jsx` source. |
+| PostgreSQL is authoritative | Existing persistence and transaction design. Redis Pub/Sub is ephemeral runtime delivery, not durable application state. |
+| Preserve order integrity | Decimal server-authoritative pricing, atomic token allocation, order/item snapshots, one transaction, idempotency, complete rollback, and immutable history. |
+| Preserve backend authorization | Database-backed roles and assignment/resource scope are authoritative; frontend guards are not a security boundary. |
+| Preserve staff history | Assignment revocation changes authorization and sockets, not historical orders, sessions, or assignment records. |
+| Test only isolated environments | `AGENTS.md` requires a disposable `sqms_test_*` database and explicit loopback API on a non-default port. An earlier runner attempt contacted a pre-existing API on port 8000 whose database target is unknown; whether that request touched development data remains unresolved. |
 
-## Existing settings needing deployment verification
+## Approved G09 — Order price and availability
 
-- REDIS_SINGLE_USE_TICKETS=False and REDIS_TICKET_FAIL_CLOSED=False are code defaults. Verify intended production values.
-- CORS origins are localhost entries in backend/app/main.py. Production origins are not configured there.
-- Local environment is development/debug; it does not establish production readiness.
+- Checkout submits the unit price shown to and confirmed by the customer. Server-side PostgreSQL price remains authoritative; a changed price returns structured HTTP 409 data and requires a fresh customer submission.
+- Reject the whole order if an item or category is unavailable. Do not allocate a token or persist a partial order.
+- Lock requested menu items and categories in deterministic ascending ID order. Validate scope, price and availability before token allocation. Preserve the single transaction for token/order/item snapshots, rollback, Decimal arithmetic, idempotency and historical integrity.
+- Current source implements this policy. Regression covers price conflict, unavailable multi-item cart rejection, idempotent behavior, rollback, and a deterministic price-edit race. Availability/category concurrent interleavings are not all independently barrier-tested; see G09 in `VERIFICATION_GATES.md`.
 
-## Other open product proposals
+## Approved G10 — Assignment revocation
 
-1. The documented auth path is /api/v1/auth/login, matching the existing backend route and frontend client. The API contract inventory now includes all 31 HTTP OpenAPI path templates; continue to keep it synchronized.
-2. G09 price/availability conflict and transaction ordering policy is approved above; its implementation remains stage-gated.
-3. G18 initial shared-rate-limit values and fail-closed outage policy are approved above; implementation remains stage-gated.
-4. G10 immediate assignment-revocation behavior is approved above; implementation remains stage-gated.
-5. G19 production architecture is specified above and in docs/PRODUCTION_READINESS.md; target-specific CORS, TLS and deployment settings remain open pending target approval.
-6. Clarify whether existing Super Admin shell is accepted scaffolding or an unplanned artifact; do not remove or expand it without approval.
-7. No additional product decision is needed for the confirmed order-confirmation amount mismatch; the approved fix uses `unit_price` and `subtotal`, and post-fix browser confirmation passed at mobile width.
+- A committed revocation must affect subsequent REST requests immediately, invalidate existing sockets across workers, and be rechecked during reconnect. Preserve unrelated assignments and historical records; prevent cross-worker event disclosure.
+- Current source publishes a post-commit invalidation event, closes affected user sockets in subscribed workers, checks active assignment at staff WebSocket handshake, and rechecks staff scope before event delivery.
+- Live cross-worker revocation and stale-recipient races remain unverified in this closure because the current live Redis harness was skipped. REST revocation assertions pass; see G10/G16.
 
-## Verification decisions for the current checkpoint
+## Approved G18 — Rate-limit policy
 
-- Final full standard regression passed 48/48 suites, 1,212 checks, 0 failures, exit 0 on the isolated test DB. Historical reports with other totals remain unverified.
-- Browser Gate 11 exercised post-fix customer, staff, admin screens, protected routes, responsive layouts, order amounts, cancellation and live tracking. Token expiry now has browser evidence; G06/G11 remain PARTIAL pending submitted admin CRUD scenarios.
-- Live Redis multi-process Gate 16 passed on the user-approved isolated loopback Memurai process. The installed service/config/data were left untouched.
-- Local dashboard queue metrics matched the isolated database/API snapshot. CORS was verified only for the local runtime; this is not production readiness evidence.
-- Readiness remains NOT READY while these and other mandatory verification items remain open.
+Default sliding-window limits per 60 seconds:
 
-No architectural implementation approach beyond the approved policy requirements above is authorized without its own stage approval.
+| Operation | Scope | Limit |
+|---|---|---:|
+| Login | IP and normalized account | 5 |
+| Token refresh | Session (dormant; no route exists) | 10 |
+| Order creation | Authenticated customer | 10 |
+| Authenticated reads | User | 120 |
+| Administrative mutations | Administrator | 30 |
+| WebSocket attempts | IP and validated user | 10 |
 
-## Approved pre-Milestone 10 policies (2026-11-30)
+Use shared Redis enforcement across workers. Applicable HTTP requests return 429 with `Retry-After`; Redis failure returns fail-closed 503 with retry information. WebSocket attempts are rejected with close code 1013 when over limit or enforcement is unavailable. Trust forwarded IP only from explicitly configured proxy peers. Hash identity components in Redis keys. Repeated requests with the same order idempotency key do not consume extra order quota while normal ownership/fingerprint rules remain in force. These are initial values; peak-hour capacity review is still required. Current deterministic fake-Redis tests pass; live shared-worker verification is pending.
 
-The following policies were explicitly approved for implementation and verification. They do not authorize Milestone 10 implementation or bypass the one-stage-at-a-time approval workflow.
+## Approved G19 — Provider-independent production architecture
 
-### G09 — Checkout price and availability
+React/Vite production frontend; multi-worker FastAPI; PostgreSQL; Redis; HTTPS reverse proxy; environment configuration and managed secrets; restricted CORS; security headers; health/readiness checks; structured redacted logging; and documented database backup/recovery. No provider, target, credentials, purchase, public deployment, or external infrastructure change is approved. G19 stays blocked until a target is approved and target-specific deployment, restore, security and capacity checks pass.
 
-- Checkout must include the item unit prices the customer confirmed. The server compares them with current authoritative menu prices and returns HTTP 409 with current item information when prices differ; the customer must reconfirm before a new order is accepted.
-- If any requested item or its category is unavailable, reject the complete order with HTTP 409 and current availability information. Do not partially create an order or allocate a token.
-- Never accept client price as authoritative or silently alter the payable total. PostgreSQL menu values remain authoritative; item snapshots, Decimal totals, atomic token allocation, transaction rollback, idempotency, and historical order immutability remain required.
-- Concurrent menu price, menu availability, category availability, and checkout operations need explicit transaction ordering and deterministic tests. A checkout is valid only against the locked, server-read state that it validates.
+## Other open requirements
 
-### G10 — Staff assignment revocation
+- The auth path and all 31 HTTP OpenAPI path templates are recorded in `docs/API_CONTRACT.md`; keep it source-verified.
+- Review G18 thresholds against measured peak-hour traffic.
+- The existing Super Admin UI is placeholder scaffolding; do not remove or expand it without approval.
 
-- Once an assignment revocation commits, subsequent REST authorization must reject that scope. Existing live WebSocket subscriptions must be removed or invalidated across workers; reconnect must re-read current authorization.
-- Revocation must not remove unrelated active assignments, enable cross-worker event leakage, or alter historical order/session records.
-- Add deterministic tests for revocation concurrent with REST authorization, WebSocket event delivery, and reconnect. Define the effective point as the successful revocation transaction commit; post-commit requests/events must enforce the new scope.
+## Current evidence decision (2026-12-01)
 
-### G18 — Initial rate limits
+- Historical baseline: 48/48 suites and 1,212 checks passed; earlier Gate 16 live two-worker harness passed. These predate the current G09/G10/G18 additions and remain historical evidence.
+- Current runner: 47/50 suites, 1,207 passed checks, 12 failed checks, exit 1. The three failing suites require live Redis Pub/Sub delivery. User elected to skip live Redis verification; failures are not waived.
+- G18 deterministic policy suite: 7/7 checks passed using fake Redis. Current live Gate 16 harness not run.
+- Production build passed (100 modules; 516.95 kB minified JS chunk warning). Browser host unavailable; no current browser CRUD submission or post-G09 check.
+- Previous request to an unknown pre-existing API on port 8000 leaves G15 partial pending operator review. No cleanup was performed against that service.
+- Current readiness is **NOT READY**. Do not begin Milestone 10.
 
-- Initial configurable limits are: login 5/minute per IP and account; token refresh 10/minute per session; order creation 10/minute per customer; authenticated reads 120/minute per user; administrative mutations 30/minute per administrator; WebSocket connection attempts 10/minute per user/IP.
-- HTTP limited requests return 429 with retry information. Enforcement is shared across workers wherever applicable. A Redis outage must never silently disable a security-critical limit; limited endpoints fail closed with a service-unavailable response (and WebSocket attempts are rejected) until enforcement is available.
-- Account and user identifiers must be normalized or keyed without exposing credentials/PII in Redis keys. Client-supplied forwarded IP headers are not trusted unless the direct peer is explicitly configured as a trusted proxy. Limit behavior must consider shared NATs and legitimate idempotent order retries.
-- No token-refresh route currently appears in the contract; its limit is dormant until such a route exists. The proposed limits are initial policy values, not certified peak-hour capacity. Any measured capacity issue or policy deviation needs review and approval before deployment.
+## Consolidated pre-Milestone 10 authorization (2026-11-30)
 
-### G19 — Provider-independent production specification
-
-- The proposed deployment shape is React/Vite static frontend, multi-worker FastAPI, PostgreSQL system of record, Redis distributed runtime, HTTPS reverse proxy, environment-based settings, managed secrets, restricted CORS, security headers, health checks, structured logs, and documented PostgreSQL backup/recovery.
-- Local verification may validate configuration parsing, safe startup validation, headers, CORS, health behavior, and backup/recovery procedures without connecting to or changing production infrastructure. No hosting purchase, public deployment, or production credential is authorized. G19 cannot PASS without an approved target and required live verification.
+The user authorized continuous work within the documented pre-M10 scope: G09, G10, G18, G06/G11, applicable G16, locally achievable G19, and other pre-M10 closure requirements. This does not authorize Milestone 10 implementation, destructive changes to user/development data, migrations, system-wide installation/service/OS changes, unapproved architecture or policy changes, paid/external infrastructure, public deployment, or remote Git operations. Separate approvals remain required outside this bounded authorization.

@@ -180,6 +180,7 @@ export default function Cart() {
         items: items.map((item) => ({
           menu_item_id: item.menu_item_id,
           quantity: item.quantity,
+          confirmed_unit_price: Number(item.price).toFixed(2),
           notes: item.notes || null,
         })),
         special_instructions: specialInstructions.trim() || null,
@@ -204,11 +205,34 @@ export default function Cart() {
         replace: true,
       });
     } catch (err) {
-      // Retain cart and idempotencyKey so the user can safely retry without losing state
-      setHasPendingRetry(true);
-      setSubmitError(
-        err.message || 'Failed to submit order. Please check your connection and try again.'
-      );
+      const conflict = err?.data?.detail;
+      if (
+        err?.status === 409 &&
+        ['PRICE_CHANGED', 'ITEM_UNAVAILABLE'].includes(conflict?.code) &&
+        Array.isArray(conflict.items)
+      ) {
+        // A structured checkout conflict proves that no order/token was committed.
+        // Show the current server proposal and require an explicit new submission.
+        conflict.items.forEach((changedItem) => {
+          const currentPrice = Number(changedItem.current_unit_price);
+          if (Number.isFinite(currentPrice) && currentPrice >= 0) {
+            updateItemPrice(changedItem.menu_item_id, currentPrice);
+          }
+        });
+        const message = conflict.code === 'PRICE_CHANGED'
+          ? 'An item price changed before checkout. Review the updated total and place the order again to reconfirm.'
+          : 'An item is no longer available. Remove unavailable items before placing the order.';
+        setPriceNotice(message);
+        setHasPendingRetry(false);
+        setIdempotencyKey(generateIdempotencyKey());
+        setSubmitError(message);
+      } else {
+        // Ambiguous network failures retain the original key for safe idempotent retry.
+        setHasPendingRetry(true);
+        setSubmitError(
+          err.message || 'Failed to submit order. Please check your connection and try again.'
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }

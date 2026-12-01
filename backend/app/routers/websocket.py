@@ -114,19 +114,10 @@ async def _handle_websocket_connection(
         )
         return
 
-    # 2b. Validate single-use ticket replay prevention via Redis
-    jti = payload.get("jti")
-    exp = payload.get("exp")
-    ticket_consumed = await redis_manager.consume_ticket(jti, exp)
-    if not ticket_consumed:
-        logger.warning("Rejected WebSocket connection: ticket jti=%s has already been consumed.", jti)
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="Authentication ticket has already been used",
-        )
-        return
-
-    # 3. Extract and validate user ID
+    # 2b. Validate the signed ticket subject before applying the shared
+    # connection-attempt limit. This ensures Redis outages produce the G18
+    # temporary-service rejection before ticket replay storage can report a
+    # misleading policy violation.
     sub = payload.get("sub")
     try:
         user_id = int(sub)
@@ -139,6 +130,19 @@ async def _handle_websocket_connection(
         return
 
     if not await count_attempt(user_id):
+        return
+
+    # 2c. Validate single-use ticket replay prevention via Redis only after
+    # the shared attempt limit has succeeded.
+    jti = payload.get("jti")
+    exp = payload.get("exp")
+    ticket_consumed = await redis_manager.consume_ticket(jti, exp)
+    if not ticket_consumed:
+        logger.warning("Rejected WebSocket connection: ticket jti=%s has already been consumed.", jti)
+        await websocket.close(
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason="Authentication ticket has already been used",
+        )
         return
 
     # 4. Verify user exists and is active in PostgreSQL

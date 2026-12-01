@@ -69,7 +69,8 @@ from app.services.order_service import (
 )
 
 
-async def _create_concurrent_checkout(session_factory, user_id, session_id, order_data):
+async def _create_concurrent_checkout(session_factory, user_id, session_id, order_data,
+                                      idempotency_key="key-test-concurrent-price-update"):
     async with session_factory() as session:
         user = await session.get(User, user_id)
         return await create_order(
@@ -77,7 +78,7 @@ async def _create_concurrent_checkout(session_factory, user_id, session_id, orde
             user=user,
             session_id=session_id,
             order_data=order_data,
-            idempotency_key="key-test-concurrent-price-update",
+            idempotency_key=idempotency_key,
         )
 
 
@@ -247,6 +248,7 @@ async def run_stage7_order_creation_tests():
             session_closed_id = session_closed.id
             session_inactive_cnt_id = session_inactive_counter.id
             canteen_1_id = canteen_1.id
+            cat_burgers_id = cat_burgers.id
             item_burger_id = item_burger.id
             item_fries_id = item_fries.id
             item_shake_id = item_shake.id
@@ -580,6 +582,122 @@ async def run_stage7_order_creation_tests():
         assert locked_order is not None
         assert locked_order.items[0].unit_price == Decimal("12.50")
         print("[PASS] Test 8b: Checkout locks catalog price before concurrent edits and snapshots the confirmed price.")
+
+        # TEST 8c/8d: Item availability and category activation each use the
+        # same checkout-first transaction semantics as price changes.
+        async def verify_catalog_deactivation_race(model, row_id, attribute, label, key):
+            async with TestSessionLocal() as session:
+                token_before = (await session.get(ServiceSession, session_active_id)).last_token_number
+
+            locks_acquired = asyncio.Event()
+            allow_checkout_to_continue = asyncio.Event()
+            mutation_started = asyncio.Event()
+            original_allocate = order_service_module.allocate_next_token
+
+            async def pause_after_catalog_locks(db, service_session_id):
+                locks_acquired.set()
+                await allow_checkout_to_continue.wait()
+                return await original_allocate(db, service_session_id)
+
+            async def deactivate_catalog_row():
+                async with TestSessionLocal() as update_session:
+                    row = await update_session.get(model, row_id)
+                    mutation_started.set()
+                    setattr(row, attribute, False)
+                    await update_session.commit()
+
+            checkout_data = OrderCreate(items=[OrderItemCreate(
+                menu_item_id=item_burger_id,
+                quantity=1,
+                confirmed_unit_price=Decimal("12.50"),
+            )])
+            checkout_task = None
+            mutation_task = None
+            accepted_order = None
+            try:
+                with patch.object(order_service_module, "allocate_next_token", pause_after_catalog_locks):
+                    checkout_task = asyncio.create_task(_create_concurrent_checkout(
+                        TestSessionLocal, user_active_id, session_active_id, checkout_data, key,
+                    ))
+                    await asyncio.wait_for(locks_acquired.wait(), timeout=5)
+                    mutation_task = asyncio.create_task(deactivate_catalog_row())
+                    await asyncio.wait_for(mutation_started.wait(), timeout=5)
+                    try:
+                        await asyncio.wait_for(asyncio.shield(mutation_task), timeout=0.15)
+                        raise AssertionError(f"{label} mutation should wait for checkout's row lock.")
+                    except asyncio.TimeoutError:
+                        pass
+                    allow_checkout_to_continue.set()
+                    accepted_order = await asyncio.wait_for(checkout_task, timeout=5)
+                    await asyncio.wait_for(mutation_task, timeout=5)
+            finally:
+                allow_checkout_to_continue.set()
+                for task in (checkout_task, mutation_task):
+                    if task is not None and not task.done():
+                        await asyncio.gather(task, return_exceptions=True)
+
+            assert accepted_order is not None
+            assert accepted_order.items[0].unit_price == Decimal("12.50")
+            async with TestSessionLocal() as session:
+                token_after = (await session.get(ServiceSession, session_active_id)).last_token_number
+                changed_row = await session.get(model, row_id)
+                assert token_after == token_before + 1
+                assert getattr(changed_row, attribute) is False
+                setattr(changed_row, attribute, True)
+                await session.commit()
+            print(f"[PASS] {label} change waits for checkout lock; order commits at the available pre-change state.")
+
+        await verify_catalog_deactivation_race(
+            MenuItem, item_burger_id, "is_available", "Concurrent item unavailability", "key-test-item-availability-race",
+        )
+        await verify_catalog_deactivation_race(
+            Category, cat_burgers_id, "is_active", "Concurrent category deactivation", "key-test-category-deactivation-race",
+        )
+
+        # Update-first semantics: once item/category deactivation commits before
+        # checkout acquires its catalog locks, the full cart is rejected without
+        # an order or token allocation.
+        async def verify_deactivated_catalog_rejected(model, row_id, attribute, label, key):
+            async with TestSessionLocal() as session:
+                session_row = await session.get(ServiceSession, session_active_id)
+                token_before = session_row.last_token_number
+                catalog_row = await session.get(model, row_id)
+                setattr(catalog_row, attribute, False)
+                await session.commit()
+
+            async with TestSessionLocal() as session:
+                user = await session.get(User, user_active_id)
+                try:
+                    await create_order(
+                        db=session,
+                        user=user,
+                        session_id=session_active_id,
+                        order_data=OrderCreate(items=[OrderItemCreate(
+                            menu_item_id=item_burger_id,
+                            quantity=1,
+                            confirmed_unit_price=Decimal("12.50"),
+                        )]),
+                        idempotency_key=key,
+                    )
+                    raise AssertionError(f"{label} should reject checkout after the catalog change commits.")
+                except MenuItemUnavailableError:
+                    pass
+
+            async with TestSessionLocal() as session:
+                token_after = (await session.get(ServiceSession, session_active_id)).last_token_number
+                assert token_after == token_before
+                assert (await session.execute(select(Order).where(Order.idempotency_key == key))).scalar_one_or_none() is None
+                catalog_row = await session.get(model, row_id)
+                setattr(catalog_row, attribute, True)
+                await session.commit()
+            print(f"[PASS] Committed {label.lower()} rejects checkout without order or token allocation.")
+
+        await verify_deactivated_catalog_rejected(
+            MenuItem, item_burger_id, "is_available", "Item unavailability", "key-test-item-unavailable-before-checkout",
+        )
+        await verify_deactivated_catalog_rejected(
+            Category, cat_burgers_id, "is_active", "Category deactivation", "key-test-category-inactive-before-checkout",
+        )
 
         # ======================================================================
         # TEST 9: Cross-Canteen Menu Item Rejected
@@ -974,7 +1092,7 @@ async def run_stage7_order_creation_tests():
         print("[PASS] Test 19: Server-generated order numbers follow collision-resistant format within length constraints.")
 
         print("\n" + "=" * 70)
-        print("ALL 19 STAGE 7.2 ORDER CREATION TESTS PASSED WITH ZERO FAILURES!")
+        print("ALL STAGE 7.2 ORDER CREATION TESTS PASSED WITH ZERO FAILURES!")
         print("=" * 70)
 
     finally:

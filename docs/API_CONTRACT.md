@@ -199,7 +199,7 @@ This document establishes the authoritative, source-verified API contracts, data
 - `GET /health/db` runs a database connectivity check and returns HTTP 503 when PostgreSQL is unavailable.
 - `POST /api/v1/ws/ticket` requires a valid Bearer access token and returns `{ ticket, expires_in }`; the ticket expires after 60 seconds and is used as the `ticket` query parameter for a WebSocket connection.
 - WebSocket connections are accepted at `/ws` and `/api/v1/ws` with `?ticket=<ticket>`. Invalid, expired, consumed, inactive-user, or staff-without-an-active-assignment tickets are rejected before connection acceptance. Single-use consumption and Redis outage behavior depend on `REDIS_SINGLE_USE_TICKETS` and `REDIS_TICKET_FAIL_CLOSED`.
-- With rate limiting enabled, WebSocket handshakes are limited by IP and, after ticket validation, user. Excess attempts or unavailable shared protection are rejected with close code 1013; they do not produce an HTTP 429 response.
+- With rate limiting enabled, WebSocket handshakes are limited by IP and, after signed-ticket validation, user. Excess attempts or unavailable shared protection trigger the application's 1013 close path before acceptance. Under the current ASGI server this is observed by the client as an HTTP 403 handshake refusal; no socket is established, no close frame is observable, and no HTTP 429 response is used.
 
 ### Shared rate limits
 
@@ -214,7 +214,7 @@ The Redis-backed sliding-window limits below are configurable and shared across 
 | Authenticated administrative `POST`/`PUT`/`PATCH`/`DELETE` | Administrator user | 30/minute |
 | WebSocket `/ws` and `/api/v1/ws` connection attempts | Client IP and validated user when available | 10/minute |
 
-Limited HTTP requests return **429** with `Retry-After`. If Redis enforcement is unavailable, applicable HTTP requests fail closed with **503** and `Retry-After: 5`; affected WebSocket connections close with **1013**. Forwarded IP information is honored only when the direct peer belongs to `TRUSTED_PROXY_IPS`; otherwise the direct peer address is used. Redis keys contain hashed identity components. Repeating an order request with the same authenticated user and idempotency key does not consume an additional order slot; normal idempotency fingerprint and ownership checks still apply. Rate-limit defaults are initial policy values and have not been capacity-certified against measured peak traffic.
+Limited HTTP requests return **429** with `Retry-After`. If Redis enforcement is unavailable, applicable HTTP requests fail closed with **503** and `Retry-After: 5`; the WebSocket application requests a **1013** close before acceptance, which the current ASGI transport exposes as an HTTP 403 handshake refusal. Forwarded IP information is honored only when the direct peer belongs to `TRUSTED_PROXY_IPS`; otherwise the direct peer address is used. Redis keys contain hashed identity components. Repeating an order request with the same authenticated user and idempotency key does not consume an additional order slot; normal idempotency fingerprint and ownership checks still apply. Rate-limit defaults are initial policy values and have not been capacity-certified against measured peak traffic.
 
 ### OpenAPI route inventory
 This inventory is checked against `app.openapi()` from `backend/app/main.py`. Path parameters are shown in braces; list query parameters and bodies are described above.

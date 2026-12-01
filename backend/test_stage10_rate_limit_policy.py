@@ -3,12 +3,16 @@
 import asyncio
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent))
 
 from app.core import rate_limit
 from app.core.config import Settings
 from app.core.rate_limit import enforce_rate_limit, rate_limited, trusted_client_ip
+from app.core.security import create_websocket_ticket
+from app.routers import websocket as websocket_router
 
 
 class AtomicFakeRedis:
@@ -108,6 +112,36 @@ async def main():
     except RuntimeError:
         pass
 
+    # A valid WebSocket ticket must hit the G18 shared connection limiter
+    # before the separate single-use ticket store can classify Redis outage
+    # as an authentication-policy violation.
+    prior_enabled = websocket_router.settings.RATE_LIMIT_ENABLED
+    websocket_router.settings.RATE_LIMIT_ENABLED = True
+
+    class OutageSocket:
+        client = SimpleNamespace(host="127.0.0.1")
+        headers = {}
+
+        def __init__(self):
+            self.closes = []
+
+        async def close(self, code, reason):
+            self.closes.append((code, reason))
+
+    outage_socket = OutageSocket()
+    try:
+        with patch.object(websocket_router, "enforce_rate_limit", new=AsyncMock(side_effect=RuntimeError("Redis down"))), \
+             patch.object(websocket_router.redis_manager, "consume_ticket", new=AsyncMock(return_value=True)) as consume:
+            await websocket_router._handle_websocket_connection(
+                outage_socket,
+                create_websocket_ticket(42, expires_seconds=30),
+                db=None,
+            )
+        assert outage_socket.closes and outage_socket.closes[0][0] == 1013
+        consume.assert_not_awaited()
+    finally:
+        websocket_router.settings.RATE_LIMIT_ENABLED = prior_enabled
+
     rate_limit.redis_manager._client = original_client
     print("[PASS] G18 exact threshold and Retry-After")
     print("[PASS] G18 atomic concurrent bucket")
@@ -115,6 +149,7 @@ async def main():
     print("[PASS] G18 privacy-preserving keys")
     print("[PASS] G18 trusted proxy identity")
     print("[PASS] G18 Redis outage fails closed")
+    print("[PASS] G18 WebSocket Redis outage closes with 1013 before ticket consumption")
     print("[PASS] G19 production configuration rejects unsafe security settings")
 
 

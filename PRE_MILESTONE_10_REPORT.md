@@ -1,5 +1,7 @@
 # SQMS Pre-Milestone 10 Closure Report
 
+> Historical pre-Milestone 10 checkpoint. Milestone 10 was authorized afterward; current implementation and Stage 10.7 acceptance status are recorded in `MILESTONE_10.md` and `STAGE_10_7_REPORT.md`.
+
 **Assessment date:** 2026-12-01 (Asia/Kolkata)
 **Starting checkpoint:** `eff80b7` (`Close targeted pre-M10 verification gates`)
 **Scope:** authorized pre-M10 verification and remediation only. No Milestone 10 feature work has started.

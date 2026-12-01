@@ -281,23 +281,6 @@ export async function getCanteenDiscoveryData(canteenId, { token, signal } = {})
 }
 
 /**
- * Updates a canteen's operational details or activation status (Manager/Admin only).
- *
- * @param {number|string} canteenId
- * @param {Object} payload - Fields to update (name, location, opening_time, closing_time, is_active)
- * @param {Object} [options]
- * @param {string} [options.token]
- * @param {AbortSignal} [options.signal]
- * @returns {Promise<Object>} CanteenResponse
- */
-export async function updateCanteen(canteenId, payload, { token, signal } = {}) {
-  return await api.patch(`canteens/${canteenId}`, payload, {
-    token,
-    signal,
-  });
-}
-
-/**
  * Aggregates operational summary metrics for the Canteen Admin Dashboard.
  * Uses Promise.allSettled for failure isolation so that failures in one domain
  * do not prevent other metrics from rendering.

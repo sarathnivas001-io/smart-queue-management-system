@@ -33,6 +33,7 @@ from app.models.canteen import Canteen, Counter
 from app.models.enums import SessionStatus, StaffRole, UserRole
 from app.models.menu import Category, MenuItem
 from app.models.order import Order, OrderItem
+from app.models.audit import AuditLog
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 
@@ -274,8 +275,9 @@ async def run_multi_worker_verification() -> bool:
             rate_limited = User(email=f"stage8-multi-{test_id}-rate-limit@acceptance.test", hashed_password="not-used", full_name="Stage 8 Rate Limit Customer", role=UserRole.CUSTOMER, is_active=True)
             staff = User(email=f"stage8-multi-{test_id}-staff@acceptance.test", hashed_password="not-used", full_name="Stage 8 Operator", role=UserRole.STAFF, is_active=True)
             super_admin = User(email=f"stage8-multi-{test_id}-admin@acceptance.test", hashed_password="not-used", full_name="Stage 8 Revocation Admin", role=UserRole.SUPER_ADMIN, is_active=True)
+            governance_admin = User(email=f"stage8-multi-{test_id}-governance@acceptance.test", hashed_password="not-used", full_name="Stage 8 Governance Admin", role=UserRole.SUPER_ADMIN, is_active=True)
             canteen = Canteen(name=f"Stage 8 {test_id[:10]}", code=f"G16-{test_id[:20]}", is_active=True)
-            db.add_all([primary, unrelated, rate_limited, staff, super_admin, canteen])
+            db.add_all([primary, unrelated, rate_limited, staff, super_admin, governance_admin, canteen])
             await db.flush()
             counter = Counter(canteen_id=canteen.id, counter_number=1, name="Gate 16 Counter", is_active=True)
             counter2 = Counter(canteen_id=canteen.id, counter_number=2, name="Gate 16 Unrelated Counter", is_active=True)
@@ -288,7 +290,7 @@ async def run_multi_worker_verification() -> bool:
             unrelated_assignment = CanteenStaff(user_id=staff.id, canteen_id=canteen.id, counter_id=counter2.id, staff_role=StaffRole.OPERATOR, is_active=True)
             db.add_all([item, session, assignment, unrelated_assignment])
             await db.commit()
-            for obj in (primary, unrelated, rate_limited, staff, super_admin, canteen, counter, counter2, category, item, session, assignment, unrelated_assignment):
+            for obj in (primary, unrelated, rate_limited, staff, super_admin, governance_admin, canteen, counter, counter2, category, item, session, assignment, unrelated_assignment):
                 await db.refresh(obj)
             users = [primary, unrelated, staff, rate_limited]
             ids = {
@@ -301,6 +303,7 @@ async def run_multi_worker_verification() -> bool:
                 "assignment": assignment.id,
                 "unrelated_assignment": unrelated_assignment.id,
                 "super_admin": super_admin.id,
+                "governance_admin": governance_admin.id,
             }
 
         worker_env = os.environ.copy()
@@ -531,6 +534,30 @@ async def run_multi_worker_verification() -> bool:
             raise AssertionError(f"Shared login account/IP limit failed: {[code for code, _ in login_results]!r}")
         print("[PASS] Shared login account/IP limit returned HTTP 429 and Retry-After across workers.")
 
+        # A status change on one worker must close the affected user's socket on the other worker.
+        customer_ticket = await issue_ticket(WORKER_URLS[1], users[0])
+        async with await connect_ws(WORKER_URLS[1], customer_ticket) as customer_ws:
+            await customer_ws.recv()
+            governance_headers = {"Authorization": f"Bearer {create_access_token(ids['governance_admin'])}"}
+            status_code, status_response = await asyncio.to_thread(
+                _request_json,
+                f"{WORKER_URLS[0]}/api/v1/super-admin/users/{users[0].id}/status",
+                "PATCH", governance_headers, {"is_active": False},
+            )
+            if status_code != 200 or status_response.get("is_active") is not False:
+                raise AssertionError(f"Account status mutation failed: HTTP {status_code} {status_response!r}")
+            await asyncio.wait_for(customer_ws.wait_closed(), timeout=5)
+            if customer_ws.close_code != 1008:
+                raise AssertionError(f"Privilege-change socket closed with unexpected code {customer_ws.close_code}.")
+        after_status, _ = await asyncio.to_thread(
+            _request_json,
+            f"{WORKER_URLS[1]}/api/v1/orders/me?page=1&size=5",
+            "GET", {"Authorization": f"Bearer {create_access_token(users[0].id)}"}, None,
+        )
+        if after_status != 401:
+            raise AssertionError(f"Inactive account REST request was not rejected: HTTP {after_status}.")
+        print("[PASS] Cross-worker account deactivation closes its WebSocket and subsequent REST authorization rejects it.")
+
         print("[PASS] Real Redis multi-process order, auth, audience, revocation, rate limits, reconnect, and recovery checks passed.")
         return True
     finally:
@@ -550,7 +577,7 @@ async def run_multi_worker_verification() -> bool:
 
         if ids:
             async with session_factory() as db:
-                user_ids = [user.id for user in users] + ([ids["super_admin"]] if "super_admin" in ids else [])
+                user_ids = [user.id for user in users] + [ids["super_admin"], ids["governance_admin"]]
                 order_ids = select(Order.id).where(Order.user_id.in_(user_ids))
                 await db.execute(delete(OrderItem).where(OrderItem.order_id.in_(order_ids)))
                 await db.execute(delete(Order).where(Order.user_id.in_(user_ids)))
@@ -561,6 +588,7 @@ async def run_multi_worker_verification() -> bool:
                 await db.execute(delete(Counter).where(Counter.id == ids["counter"]))
                 await db.execute(delete(Counter).where(Counter.id == ids["counter2"]))
                 await db.execute(delete(Canteen).where(Canteen.id == ids["canteen"]))
+                await db.execute(delete(AuditLog).where(AuditLog.actor_user_id.in_(user_ids)))
                 await db.execute(delete(User).where(User.id.in_(user_ids)))
                 await db.commit()
         await engine.dispose()

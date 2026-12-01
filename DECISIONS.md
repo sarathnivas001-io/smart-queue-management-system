@@ -48,7 +48,7 @@ React/Vite production frontend; multi-worker FastAPI; PostgreSQL; Redis; HTTPS r
 
 ## Other open requirements
 
-- The auth path and HTTP OpenAPI path templates are recorded in `docs/API_CONTRACT.md`; the source currently exposes 39 path templates, including the dashboard, global user listing/status, role mutation, audit listing and canteen administrator assignment routes. Keep the inventory source-verified.
+- The auth path and HTTP OpenAPI path templates are recorded in `docs/API_CONTRACT.md`; the source currently exposes 39 path templates, including the dashboard, global user listing/status, role mutation, audit listing and canteen administrator assignment routes. This count was source-checked during Stage 10.7; keep it synchronized with future routes.
 - Review G18 limits against measured peak-hour traffic before production release; required traffic and capacity inputs are currently unavailable.
 - Super Admin functionality is authorized for Milestone 10 Stages 10.1 through 10.7 as recorded below.
 

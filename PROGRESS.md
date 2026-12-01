@@ -2,15 +2,15 @@
 
 **Record date:** 2026-12-01 (Asia/Kolkata)
 
-**Authority:** Stage 10.6 global user management checkpoint; see `STAGE_10_6_REPORT.md`, `MILESTONE_10.md`, `DECISIONS.md`, and `VERIFICATION_GATES.md` for evidence and limitations.
+**Authority:** Stage 10.7 integration checkpoint; see `STAGE_10_7_REPORT.md`, `MILESTONE_10.md`, `DECISIONS.md`, and `VERIFICATION_GATES.md` for evidence and limitations.
 
 ## Current checkpoint
 
 - Pre-M10 records remain committed; Stage 10.1 approval reconciliation is committed locally at `2d50bf3` (`Authorize Milestone 10 implementation scope`). No remote Git operation was performed.
-- Stages 10.1–10.5 are committed. Stage 10.6 paginated/searchable global user listing, role/status filters, audited role and account status controls, final active Super Admin protection, and existing privilege-change socket invalidation are implemented; targeted checks passed. Stage 10.7 integration remains next.
+- Stages 10.1–10.6 are implemented and locally committed through `6b965d9`; this commit records the Stage 10.7 verification checkpoint. The full regression passed 59/59 suites and 1,277 checks; the production build passed (104 modules, 539.11 kB chunk warning). The milestone remains partial pending new Super Admin browser acceptance and an additional live account-status WebSocket assertion.
 - The user reported all 26 isolated manual browser checks passed: customer 3/3, price reconfirmation 6/6, staff 6/6, administrator CRUD 7/7, and authorization/isolation 4/4. Record these as user-performed results; the agent could not independently capture browser evidence.
 - The isolated browser environment used `sqms_test_qa_20261201`, with synthetic accounts and canteen/menu/session fixtures. The database and any manual acceptance records remain preserved; no cleanup or database drop was performed. The task-owned QA API and frontend servers were stopped after acceptance.
-- Existing pre-M10 regression/build/Redis evidence is preserved: 50/50 suites and 1,233 checks at `c6529ad`; G09 targeted 23 pass markers; G18 deterministic 8/8 and healthy WebSocket 16/16; previous live Gate 16 19/19; prior isolated production build passed with its recorded chunk-size warning. Stage 10.2 adds one backend and one frontend dashboard suite (current runner: 52 suites) with bounded 180-second per-suite timeouts. No full regression or build was repeated at this stage.
+- Historical pre-M10 evidence is retained: 50/50 suites and 1,233 checks at `c6529ad`, G09 targeted 23 checks, G18 deterministic and prior live evidence, and Gate 16's prior 19/19 live assertions. The current standard runner contains 59 suites with bounded 180-second per-suite timeouts.
 
 ## G15 incident status
 
@@ -21,12 +21,12 @@
 
 ## Remaining verification
 
-- Stages 10.2–10.4 browser acceptance is pending: the Computer Use native pipe was unavailable. Canteen lifecycle concurrency, live audit migration, and cross-worker role invalidation are queued for isolated integration verification; no user interaction or QA data changes occurred.
-- Stage 10.7 must complete isolated regression/build and applicable live/browser verification. Browser control previously failed because the native computer-use pipe was unavailable; attempt only if availability changes. Preserve the G15 indeterminate disposition and potentially affected records. G19 and measured workload/capacity checks remain production release blockers only.
+- Stage 10 browser acceptance remains pending because the Computer Use native pipe is unavailable. The new live account-status socket assertion was added but not run because a temporary Memurai process did not bind its isolated port. The prior service remains stopped and unchanged. Full regression and build are complete; no development or QA DB was modified.
+- Preserve the G15 indeterminate disposition and potentially affected records. G19 and measured workload/capacity checks remain production release blockers only. Do not begin Milestone 11.
 
 ## Production release readiness
 
 - G19 target-specific verification remains BLOCKED and deferred to the production release milestone.
 - G18 workload/capacity validation remains a release requirement using measured traffic and Redis capacity; do not invent traffic estimates or repeat provider-independent preparation.
 
-**Milestone 10 Stages 10.1–10.6: IMPLEMENTED with targeted checks; isolated integration/browser acceptance pending. Production release readiness: BLOCKED as recorded above.**
+**Milestone 10: Stage 10.7 PARTIAL. Automated regression and production build pass; browser acceptance and the additional live account-status socket check remain open. Production release readiness: BLOCKED as recorded above.**

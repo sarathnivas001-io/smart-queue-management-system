@@ -52,6 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash
 from app.models.canteen import Canteen, Counter
+from app.models.audit import AuditLog
 from app.models.enums import OrderStatus, SessionStatus, StaffRole, UserRole
 from app.models.menu import Category, MenuItem
 from app.models.order import Order, OrderItem
@@ -636,6 +637,8 @@ async def run_permission_lifecycle_suite():
             await db.execute(delete(CanteenStaff).where(CanteenStaff.canteen_id == canteen_id))
             await db.execute(delete(Counter).where(Counter.canteen_id == canteen_id))
             await db.execute(delete(Canteen).where(Canteen.id == canteen_id))
+            # Remove only audit rows produced by this isolated test's synthetic actor accounts.
+            await db.execute(delete(AuditLog).where(AuditLog.actor_user_id.in_([admin_uid, staff_uid, cust_uid])))
             await db.execute(delete(User).where(User.id.in_([admin_uid, staff_uid, cust_uid])))
             await db.commit()
         print("[CLEANUP] All test entities successfully deleted from database.")

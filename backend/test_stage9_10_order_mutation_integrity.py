@@ -11,7 +11,7 @@ Implements Phase 7 (Tasks 19 & 20):
   - Unavailable item ordering -> rejected with HTTP 409 and current availability information.
   - Deactivated category ordering -> rejected with HTTP 409 and current availability information.
   - Deactivated counter ordering -> rejected with HTTP 404.
-  - Deactivated canteen ordering -> rejected with HTTP 404.
+  - Canteen deactivation while active sessions/orders exist -> rejected with HTTP 409.
   - Cross-counter menu item ordering -> rejected with HTTP 400.
 """
 
@@ -328,22 +328,12 @@ async def run_order_mutation_integrity():
     # Reactivate Counter 1
     api_request("PATCH", f"/canteens/{c_id}/counters/{ctr1_id}", data={"is_active": True}, token=t_adm)
 
-    # 5. Deactivating Canteen prevents new orders
-    code, _ = api_request("PATCH", f"/canteens/{c_id}", data={"is_active": False}, token=t_adm)
-    assert_test(code == 200, "Canteen deactivated by admin (HTTP 200)")
-
-    idemp_inact_can = f"idemp_inact_can_{ts}"
-    code, rej_inact_can = api_request(
-        "POST",
-        f"/canteens/{c_id}/counters/{ctr1_id}/sessions/{s1_id}/orders",
-        data={"items": [{"menu_item_id": soup_id, "quantity": 1}]},
-        token=t_cust,
-        headers={"Idempotency-Key": idemp_inact_can},
-    )
-    assert_test(code in (400, 404), f"Ordering on inactive canteen rejected (HTTP {code})")
-
-    # Reactivate Canteen
-    api_request("PATCH", f"/canteens/{c_id}", data={"is_active": True}, token=t_adm)
+    # 5. Canteen deactivation is blocked while the active session and orders remain.
+    code, deactivation = api_request("PATCH", f"/canteens/{c_id}", data={"is_active": False}, token=t_adm)
+    assert_test(code == 409, f"Canteen deactivation conflicts with active session/orders (HTTP {code})")
+    assert_test("active session" in str(deactivation).lower() or "outstanding order" in str(deactivation).lower(), "Conflict explains why canteen deactivation is blocked")
+    code, canteen_state = api_request("GET", f"/canteens/{c_id}", token=t_adm)
+    assert_test(code == 200 and canteen_state.get("is_active") is True, "Conflicted canteen deactivation preserves its active state")
 
     print("\n======================================================================")
     print(f"STAGE 9.10.7 ORDER MUTATION INTEGRITY SUMMARY: {passed} passed, {failed} failed")

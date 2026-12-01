@@ -385,12 +385,12 @@ async def run_stage9_10_2_verification():
     # =========================================================================
     print("\n--- 6. Administrative Activation & Deactivation Cycle ---")
 
-    # Deactivate Canteen 1
+    # The active session is work in progress, so deactivation must conflict.
     code, deact_c1 = api_request("PATCH", f"/canteens/{c1_id}", data={"is_active": False}, token=token_admin_a)
-    assert_test(code == 200, "Canteen 1 successfully deactivated by Manager (HTTP 200)")
-    assert_test(deact_c1.get("is_active") is False, "Canteen 1 is_active is now False")
+    assert_test(code == 409, "Canteen with an active session cannot be deactivated (HTTP 409)")
+    assert_test(deact_c1.get("is_active") is not False, "Conflicted deactivation preserves the active canteen")
 
-    # Verify Customer can no longer discover Canteen 1
+    # Customers continue discovering the canteen when deactivation conflicts.
     def get_all_cust_canteen_ids():
         page = 1
         all_ids = []
@@ -405,20 +405,11 @@ async def run_stage9_10_2_verification():
         return all_ids
 
     cust_canteen_ids = get_all_cust_canteen_ids()
-    assert_test(c1_id not in cust_canteen_ids, "Deactivated Canteen 1 hidden from customer discovery")
+    assert_test(c1_id in cust_canteen_ids, "Canteen remains discoverable after deactivation conflict")
 
-    # Verify Manager can STILL access Canteen 1 details and reactivate it
+    # Manager retains access while the canteen remains active.
     code, admin_c1_check = api_request("GET", f"/canteens/{c1_id}", token=token_admin_a)
-    assert_test(code == 200, "Admin can still access deactivated canteen details (HTTP 200)")
-
-    # Reactivate Canteen 1
-    code, react_c1 = api_request("PATCH", f"/canteens/{c1_id}", data={"is_active": True}, token=token_admin_a)
-    assert_test(code == 200, "Canteen 1 successfully reactivated by Manager (HTTP 200)")
-    assert_test(react_c1.get("is_active") is True, "Canteen 1 is_active is now True again")
-
-    # Customer can discover Canteen 1 again
-    cust_canteen_ids_again = get_all_cust_canteen_ids()
-    assert_test(c1_id in cust_canteen_ids_again, "Reactivated Canteen 1 visible to customer discovery again")
+    assert_test(code == 200 and admin_c1_check.get("is_active") is True, "Manager can still access active canteen details after conflict")
 
     # =========================================================================
     # 7. Dashboard Operational Summary Metrics Verification

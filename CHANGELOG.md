@@ -40,6 +40,14 @@ This records verified workspace changes and checks, not reconstructed commits.
 - Targeted governance checks passed 3/3; the frontend user-management contract passed; Python compilation and 39-path OpenAPI inspection passed. No live database or browser was used.
 - The standard runner now contains 59 suites (50 backend, 9 frontend); full regression and production build remain for Stage 10.7.
 
+## 2026-12-01 — Stage 10.7 integration checkpoint
+
+- Final isolated standard regression passed 59/59 suites and 1,277 checks, with zero failures, in 236.3 seconds. The isolated test database was upgraded through the privileged audit migration; the development database was not accessed.
+- Production build passed in an isolated temp directory (104 modules). The minified JS bundle is 539.11 kB and retains Vite's >500 kB chunk warning.
+- Corrected a missing dashboard import and duplicate frontend service export found by the suite. Reconciled old canteen lifecycle assertions with the approved conflict-on-active-work rule and made isolated audit-test cleanup remove only its own synthetic actor records.
+- Existing Gate 16 19/19 live Redis evidence, G18 outage evidence, G15 disposition and pre-M10 user-performed browser acceptance are preserved. A new cross-worker account-status socket assertion was added to the optional harness but could not be run because temporary Memurai did not bind the isolated port. The existing service remains stopped and unchanged.
+- Stage 10 browser acceptance remains pending because the native browser-control pipe is unavailable. G19 target-specific deployment checks and workload-based capacity validation remain deferred to production release. Stage 10.7 is recorded as partial; no Milestone 11 work began.
+
 ## 2026-12-01 — Stage 10.1 audit prepared for review
 
 - Prepared `STAGE_10_1_AUDIT.md` from the existing Super Admin frontend shell, backend routes/security dependencies, models/migrations, API contract and reusable service/UI patterns. The audit found no Super Admin global user-management API and no persisted audit-log model in the inspected backend paths.

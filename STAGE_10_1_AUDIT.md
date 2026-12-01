@@ -64,4 +64,4 @@ The user explicitly resolved the Stage 10.7 conflict: retain G19 deployment and 
 
 ## Stage 10.1 outcome
 
-The source-backed capability, API/security, schema and dependency audit is complete. The user reviewed and approved the product/API scope above and authorized all seven Milestone 10 stages. **Stage 10.1 is complete; Stage 10.2 is the next implementation stage.**
+The source-backed capability, API/security, schema and dependency audit was committed at `2d50bf3`. The user reviewed and approved the product/API scope above and authorized all seven stages. Stages 10.2–10.6 have since been implemented. Current integration evidence and remaining Stage 10.7 blockers are recorded in `STAGE_10_7_REPORT.md`.

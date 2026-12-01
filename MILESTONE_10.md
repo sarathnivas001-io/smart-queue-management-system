@@ -1,6 +1,6 @@
-# Milestone 10 — Super Admin Portal Specification (Draft)
+# Milestone 10 — Super Admin Portal
 
-**Planning only. No feature work is authorized here.** A protected route/layout and static placeholder already exist. Obtain explicit user approval before implementing each stage. Requirements marked “Needs approval” must be decided first.
+**Status: Implementation authorized; Stage 10.7 verification is partial.** The user approved the product/API scope and sequential Stage 10.1–10.7 implementation on 2026-12-01. Stage 10.7 passed the full isolated regression and production build; new Super Admin browser acceptance and one additional live account-status WebSocket check remain unverified. Do not begin Milestone 11.
 
 ## Verified prerequisite checkpoint (2026-12-01)
 

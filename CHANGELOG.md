@@ -10,6 +10,13 @@ This records verified workspace changes and checks, not reconstructed commits.
 - Browser acceptance could not run because the local Computer Use native pipe was unavailable. The targeted backend suite uses fake query results; live PostgreSQL metric reconciliation and browser interaction remain pending integration.
 - Standard regression runner now contains 52 suites (46 backend, 6 frontend) and applies a 180-second timeout to each test process. The existing 50-suite, 1,233-check result remains historical and was not repeated at this stage.
 
+## 2026-12-01 — Stage 10.3 canteen lifecycle
+
+- Added global canteen search/status filters and a Super Admin canteen screen for create/edit/activate/deactivate. No permanent-delete route or control was added.
+- Deactivation now conflicts while active sessions or outstanding orders exist. Canteen deactivation and service-session start serialize on the canteen row; the existing lifecycle suite now asserts a concurrent race outcome.
+- Targeted fake-session lifecycle checks passed 3/3; the canteen frontend contract passed; Python compilation and whitespace checks passed. Live PostgreSQL/API and browser acceptance remain for the isolated Stage 10.7 checkpoint.
+- Standard regression runner now contains 54 suites (47 backend, 7 frontend), with each child process limited to 180 seconds. The historical 50-suite run remains unchanged.
+
 ## 2026-12-01 — Stage 10.1 audit prepared for review
 
 - Prepared `STAGE_10_1_AUDIT.md` from the existing Super Admin frontend shell, backend routes/security dependencies, models/migrations, API contract and reusable service/UI patterns. The audit found no Super Admin global user-management API and no persisted audit-log model in the inspected backend paths.

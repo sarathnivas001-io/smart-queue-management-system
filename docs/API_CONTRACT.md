@@ -95,13 +95,14 @@ This document establishes the authoritative, source-verified API contracts, data
 
 ### Canteen & Counter Management
 - `GET /api/v1/canteens`
-  - Query: `page`, `size`.
+  - Query: `page` (default 1, >=1), `size` (default 20, 1–100), optional `search` (name/code/location, 1–100 characters), and optional `is_active` boolean.
   - Customer: Returns only active canteens. Admin: Returns all managed canteens.
 - `GET /api/v1/canteens/{canteen_id}`
   - Returns: Canteen details.
 - `PATCH /api/v1/canteens/{canteen_id}`
   - Allowed: `SUPER_ADMIN`, `CANTEEN_ADMIN` (canteen-wide Manager).
   - Body: `{ name?, location?, opening_time?, closing_time?, is_active? }`.
+  - Deactivation (`is_active: false`) returns HTTP 409 while any service session is ACTIVE or any order is in `PENDING`, `PLACED`, `IN_PREPARATION`, or `READY_FOR_PICKUP`. The canteen row is locked while checking and applying the lifecycle change. Service-session creation takes the same canteen lock, preventing a session-start/deactivation race. No related records are cascaded or deleted.
 - `GET /api/v1/canteens/{canteen_id}/counters`
   - Returns: Paginated list of counters.
 - `GET /api/v1/canteens/{canteen_id}/counters/{counter_id}`

@@ -1,21 +1,13 @@
 """
 SQMS Milestone 9, Stage 9.10.2: Deactivation Lifecycle Verification Suite.
 
-Tests and empirically observes all 9 lifecycle points when a canteen with
-an active session and unfinished orders is deactivated via PATCH /canteens/{id} (is_active=False):
+Tests canteen deactivation safeguards and history preservation: deactivation is rejected while service is active or orders are outstanding; it succeeds after live work is closed.
 
-1. Customer discovery: GET /canteens excludes the deactivated canteen.
-2. New customer order creation: Blocked with HTTP 400 (InactiveCanteenCounterError).
-3. Active service session: Staff can still retrieve the active session; customer receives HTTP 404.
-4. Staff order retrieval: Staff can retrieve and list orders belonging to the counter session.
-5. Staff order status progression: Staff can progress existing orders (PENDING -> PREPARING -> READY -> COMPLETED).
-6. Staff serve-next: Staff can advance serving token on the active session.
-7. Customer order retrieval: Customer who placed order prior to deactivation can still view order details.
-8. Admin canteen access: Assigned Manager can view canteen details and modify configuration while deactivated.
-9. Reactivation: PATCH /canteens/{id} with is_active=True restores customer discovery and allows new orders.
+The suite verifies active-session and outstanding-order conflicts, customer/staff access while the canteen remains active, safe session closure, deactivation after live work ends, retained order history, and reactivation with a new service session.
 """
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 from test_support.order_confirmation import attach_confirmed_prices
 import os
@@ -178,16 +170,15 @@ async def run_deactivation_lifecycle_verification():
     assert_test(code == 200 and c_init.get("is_active") is True, "Canteen initially active")
 
     # =========================================================================
-    # Step 2: Deactivate the Canteen via PATCH
-    # =========================================================================
-    print("\n--- 2. Deactivating Canteen via Manager PATCH ---")
+    # Step 2: Deactivation is blocked while a live session/order exists
+    # ==========================================================================
+    print("\n--- 2. Rejecting deactivation while work is active ---")
     code, deact_resp = api_request("PATCH", f"/canteens/{c_id}", data={"is_active": False}, token=token_admin)
-    assert_test(code == 200 and deact_resp.get("is_active") is False, "Canteen deactivated successfully (is_active: False)")
+    assert_test(code == 409, f"Canteen deactivation conflicts with active session/order (HTTP {code})")
+    assert_test("active session" in str(deact_resp).lower() or "outstanding order" in str(deact_resp).lower(), "Conflict explains the live-work requirement")
+    code, c_init = api_request("GET", f"/canteens/{c_id}", token=token_admin)
+    assert_test(code == 200 and c_init.get("is_active") is True, "Failed deactivation leaves canteen active")
 
-    # =========================================================================
-    # Lifecycle Point 1: Customer Discovery Exclusion
-    # =========================================================================
-    print("\n--- Lifecycle Point 1: Customer Discovery ---")
     def get_all_cust_canteen_ids():
         p = 1
         all_ids = []
@@ -201,42 +192,17 @@ async def run_deactivation_lifecycle_verification():
             p += 1
         return all_ids
 
+    print("\n--- Lifecycle Point 1: Customer Discovery ---")
     cust_canteen_ids = get_all_cust_canteen_ids()
-    assert_test(c_id not in cust_canteen_ids, "Deactivated canteen is completely hidden from customer discovery")
+    assert_test(c_id in cust_canteen_ids, "Canteen remains discoverable after rejected deactivation")
 
-    # =========================================================================
-    # Lifecycle Point 2: New Customer Order Creation Blocked
-    # =========================================================================
-    print("\n--- Lifecycle Point 2: New Customer Order Creation ---")
-    new_order_payload = {
-        "items": [{"menu_item_id": item_id, "quantity": 1}],
-        "special_instructions": "Extra sauce",
-    }
-    idemp_key = f"idemp_test_deact_{uuid.uuid4()}"
-    code, new_ord_resp = api_request(
-        "POST",
-        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders",
-        data=new_order_payload,
-        token=token_cust,
-        headers={"Idempotency-Key": idemp_key},
-    )
-    assert_test(code == 404, f"New order creation blocked with HTTP 404 on inactive canteen (got {code})")
-    assert_test("inactive" in str(new_ord_resp).lower(), f"Error explicitly cites inactive canteen (got {new_ord_resp})")
-
-    # =========================================================================
-    # Lifecycle Point 3: Active Service Session Visibility
-    # =========================================================================
-    print("\n--- Lifecycle Point 3: Active Service Session Visibility ---")
-    # Customer gets 404
+    print("\n--- Lifecycle Points 2-3: Active Service Session Visibility ---")
     code, cust_sess = api_request("GET", f"/canteens/{c_id}/counters/{ctr_id}/sessions/active", token=token_cust)
-    assert_test(code == 404, f"Customer receives HTTP 404 for active session on deactivated canteen (got {code})")
-
-    # Staff can still access active session
+    assert_test(code == 200, f"Customer can retrieve active session before deactivation (HTTP {code})")
     code, staff_sess = api_request("GET", f"/canteens/{c_id}/counters/{ctr_id}/sessions/active", token=token_staff)
-    assert_test(code == 200, f"Staff can still retrieve active session for operational continuity (HTTP {code})")
+    assert_test(code == 200, f"Staff can retrieve active session for operational continuity (HTTP {code})")
     assert_test(staff_sess.get("status") == "ACTIVE", "Active session status remains ACTIVE")
 
-    # =========================================================================
     # Lifecycle Point 4: Staff Order Retrieval
     # =========================================================================
     print("\n--- Lifecycle Point 4: Staff Order Retrieval ---")
@@ -245,7 +211,7 @@ async def run_deactivation_lifecycle_verification():
         f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders",
         token=token_staff,
     )
-    assert_test(code == 200, f"Staff can list session orders on deactivated canteen (HTTP {code})")
+    assert_test(code == 200, f"Staff can list session orders while the canteen is active (HTTP {code})")
     order_ids = [o["id"] for o in staff_orders.get("items", [])]
     assert_test(ord_id in order_ids, "Pre-existing order is returned to staff for kitchen fulfillment")
 
@@ -293,7 +259,7 @@ async def run_deactivation_lifecycle_verification():
         data={"expected_current_token": 0},
         token=token_staff,
     )
-    assert_test(code == 200, f"Staff can advance serving token on deactivated canteen (HTTP {code})")
+    assert_test(code == 200, f"Staff can advance serving token before safe deactivation (HTTP {code})")
     assert_test(serve_resp.get("current_serving_token") == 1, f"Serving token advanced to 1 (got {serve_resp.get('current_serving_token')})")
 
     # =========================================================================
@@ -313,15 +279,31 @@ async def run_deactivation_lifecycle_verification():
     # =========================================================================
     print("\n--- Lifecycle Point 8: Admin Management Access & Modification ---")
     code, admin_view = api_request("GET", f"/canteens/{c_id}", token=token_admin)
-    assert_test(code == 200, f"Admin can still retrieve deactivated canteen details (HTTP {code})")
-    assert_test(admin_view.get("is_active") is False, "Admin accurately sees is_active: False")
+    assert_test(code == 200, f"Admin can retrieve canteen details before deactivation (HTTP {code})")
+    assert_test(admin_view.get("is_active") is True, "Canteen remains active until live work is closed")
 
-    # Admin can update profile fields while deactivated
+    # Admin can update profile fields while active.
     code, admin_upd = api_request("PATCH", f"/canteens/{c_id}", data={"location": "Wing B - Renovated"}, token=token_admin)
-    assert_test(code == 200, f"Admin can update canteen location while deactivated (HTTP {code})")
+    assert_test(code == 200, f"Admin can update canteen location while active (HTTP {code})")
     assert_test(admin_upd.get("location") == "Wing B - Renovated", "Updated location persisted")
 
     # =========================================================================
+    # Deactivation still waits for the active session after all orders complete.
+    code, blocked_by_session = api_request("PATCH", f"/canteens/{c_id}", data={"is_active": False}, token=token_admin)
+    assert_test(code == 409, f"Completed order history does not bypass active-session guard (HTTP {code})")
+
+    # Close the now-drained session before deactivation.
+    code, closed = api_request("PATCH", f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/close", token=token_admin)
+    assert_test(code == 200 and closed.get("status") == "CLOSED", f"Manager closes drained service session (HTTP {code})")
+    code, deact_resp = api_request("PATCH", f"/canteens/{c_id}", data={"is_active": False}, token=token_admin)
+    assert_test(code == 200 and deact_resp.get("is_active") is False, "Canteen deactivates after live work is closed")
+    cust_canteen_ids = get_all_cust_canteen_ids()
+    assert_test(c_id not in cust_canteen_ids, "Deactivated canteen is hidden from customer discovery")
+    code, cust_sess = api_request("GET", f"/canteens/{c_id}/counters/{ctr_id}/sessions/active", token=token_cust)
+    assert_test(code == 404, f"Customer cannot obtain active session from deactivated canteen (HTTP {code})")
+    code, preserved_order = api_request("GET", f"/orders/{ord_id}", token=token_cust)
+    assert_test(code == 200 and preserved_order.get("status") == "COMPLETED", "Historical order remains available after deactivation")
+
     # Lifecycle Point 9: Reactivation & Operational Restoration
     # =========================================================================
     print("\n--- Lifecycle Point 9: Reactivation & Operational Restoration ---")
@@ -333,17 +315,70 @@ async def run_deactivation_lifecycle_verification():
     restored_ids = get_all_cust_canteen_ids()
     assert_test(c_id in restored_ids, "Reactivated canteen is immediately discoverable to customers again")
 
+    # A new service session is required after the prior session was closed.
+    code, new_session = api_request(
+        "POST", f"/canteens/{c_id}/counters/{ctr_id}/sessions",
+        data={"session_name": f"Reactivated Service {ts}"}, token=token_admin,
+    )
+    assert_test(code == 201, f"Manager starts a new session after reactivation (HTTP {code})")
+
     # Customer order creation allowed again
     idemp_react = f"idemp_react_{uuid.uuid4()}"
     code, react_ord = api_request(
         "POST",
-        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{sess_id}/orders",
+        f"/canteens/{c_id}/counters/{ctr_id}/sessions/{new_session.get('id')}/orders",
         data={"items": [{"menu_item_id": item_id, "quantity": 1}]},
         token=token_cust,
         headers={"Idempotency-Key": idemp_react},
     )
     assert_test(code == 201, f"Customer can place orders again following reactivation (HTTP {code})")
-    assert_test(react_ord.get("token_number") == 2, f"Allocated next token number 2 (got {react_ord.get('token_number')})")
+    assert_test(react_ord.get("token_number") == 1, f"Allocated first token for new session (got {react_ord.get('token_number')})")
+
+    # Drain and close the new session, then race a fresh session start against deactivation.
+    react_order_id = react_ord.get("id")
+    for next_status in ("IN_PREPARATION", "READY_FOR_PICKUP", "COMPLETED"):
+        code, status_response = api_request(
+            "PATCH",
+            f"/canteens/{c_id}/counters/{ctr_id}/sessions/{new_session.get('id')}/orders/{react_order_id}/status",
+            data={"status": next_status}, token=token_staff,
+        )
+        assert_test(code == 200 and status_response.get("status") == next_status, f"Drain reactivated test order to {next_status}")
+    code, closed_new = api_request(
+        "PATCH", f"/canteens/{c_id}/counters/{ctr_id}/sessions/{new_session.get('id')}/close", token=token_admin,
+    )
+    assert_test(code == 200 and closed_new.get("status") == "CLOSED", "Close the drained session before the lifecycle race")
+
+    def attempt_deactivation():
+        return api_request("PATCH", f"/canteens/{c_id}", data={"is_active": False}, token=token_admin)
+
+    def attempt_session_start():
+        return api_request(
+            "POST", f"/canteens/{c_id}/counters/{ctr_id}/sessions",
+            data={"session_name": f"Race Session {ts}"}, token=token_admin,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        deactivation_future = pool.submit(attempt_deactivation)
+        session_future = pool.submit(attempt_session_start)
+        deactivation_result = deactivation_future.result(timeout=30)
+        session_result = session_future.result(timeout=30)
+
+    deactivation_status, _ = deactivation_result
+    session_status, session_response = session_result
+    safe_deactivation_won = deactivation_status == 200 and session_status == 400
+    safe_session_start_won = deactivation_status == 409 and session_status == 201
+    assert_test(
+        safe_deactivation_won or safe_session_start_won,
+        f"Concurrent deactivation/session start serializes safely (deactivate {deactivation_status}, session {session_status})",
+    )
+    code, final_canteen = api_request("GET", f"/canteens/{c_id}", token=token_admin)
+    if safe_deactivation_won:
+        assert_test(code == 200 and final_canteen.get("is_active") is False, "Deactivation winner leaves canteen inactive")
+        code, final_session = api_request("GET", f"/canteens/{c_id}/counters/{ctr_id}/sessions/active", token=token_admin)
+        assert_test(code == 404, "Deactivation winner leaves no active service session")
+    elif safe_session_start_won:
+        assert_test(code == 200 and final_canteen.get("is_active") is True, "Session-start winner keeps canteen active")
+        assert_test(session_response.get("status") == "ACTIVE", "Session-start winner retains its active session")
 
     print("\n======================================================================")
     print(f"STAGE 9.10.2 DEACTIVATION LIFECYCLE SUMMARY: {passed} passed, {failed} failed")

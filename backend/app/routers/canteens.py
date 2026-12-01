@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user, require_canteen_staff, require_roles
 from app.database import get_db
 from app.models.enums import StaffRole, UserRole
+from app.models.canteen import Canteen
 from app.models.user import CanteenStaff, User
 from app.routers.menu import router as menu_router
 from app.routers.orders import router as orders_router
@@ -19,6 +20,7 @@ from app.schemas.common import PaginatedResponse
 from app.schemas.counter import CounterCreate, CounterResponse, CounterUpdate
 from app.services.canteen_service import (
     CanteenCodeAlreadyExistsError,
+    CanteenLifecycleConflictError,
     CanteenNotFoundError,
     CounterNumberAlreadyExistsError,
     create_canteen,
@@ -103,10 +105,14 @@ async def create_canteen_endpoint(
 async def list_canteens_endpoint(
     page: int = Query(default=1, ge=1, description="Page number (1-indexed)"),
     size: int = Query(default=20, ge=1, le=100, description="Items per page"),
+    search: str | None = Query(default=None, min_length=1, max_length=100),
+    is_active: bool | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> PaginatedResponse[CanteenResponse]:
-    items, total = await list_canteens(db, user=current_user, page=page, size=size)
+    items, total = await list_canteens(
+        db, user=current_user, page=page, size=size, search=search, is_active=is_active
+    )
     canteen_responses = [CanteenResponse.model_validate(item) for item in items]
     return PaginatedResponse.create(items=canteen_responses, total=total, page=page, size=size)
 
@@ -190,7 +196,10 @@ async def update_canteen_endpoint(
     if canteen is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canteen not found.")
 
-    return await update_canteen(db, canteen, canteen_in)
+    try:
+        return await update_canteen(db, canteen, canteen_in)
+    except CanteenLifecycleConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
 
 
 # ==============================================================================

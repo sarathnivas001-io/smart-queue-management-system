@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user, require_canteen_staff
 from app.database import get_db
 from app.models.enums import SessionStatus, StaffRole, UserRole
+from app.models.canteen import Canteen
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 from app.schemas.common import PaginatedResponse
@@ -58,7 +59,14 @@ async def create_session_endpoint(
     ),
 ) -> ServiceSessionResponse:
     # 1. Enforce active canteen and counter requirements
-    canteen = await get_canteen_by_id(db, canteen_id, active_only=False)
+    canteen = (
+        await db.execute(
+            select(Canteen)
+            .where(Canteen.id == canteen_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if canteen is None or not canteen.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

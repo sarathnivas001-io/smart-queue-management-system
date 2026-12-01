@@ -26,16 +26,28 @@ import { fetchAllPages, asyncPoolSettled } from './paginationUtils.js';
  * @param {AbortSignal} [params.signal] - Optional fetch abort signal
  * @returns {Promise<{ items: Array, total: number, page: number, size: number, pages: number }>}
  */
-export async function listCanteens({ token, page = 1, size = 20, signal } = {}) {
+export async function listCanteens({ token, page = 1, size = 20, search, isActive, signal } = {}) {
   const queryParams = new URLSearchParams({
     page: String(page),
     size: String(size),
   });
+  if (search?.trim()) queryParams.set('search', search.trim());
+  if (isActive !== undefined && isActive !== null) queryParams.set('is_active', String(isActive));
 
   return await api.get(`canteens?${queryParams.toString()}`, {
     token,
     signal,
   });
+}
+
+/** Creates a canteen (Super Admin only). */
+export async function createCanteen(payload, { token, signal } = {}) {
+  return await api.post('canteens', payload, { token, signal });
+}
+
+/** Updates canteen details or lifecycle status. */
+export async function updateCanteen(canteenId, payload, { token, signal } = {}) {
+  return await api.patch(`canteens/${canteenId}`, payload, { token, signal });
 }
 
 /**

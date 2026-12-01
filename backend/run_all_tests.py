@@ -60,6 +60,7 @@ STAGE9_10_7_SUITES = [
     ("backend/test_stage9_10_cart_revalidation_pagination.py", "python"),
     ("backend/test_stage10_rate_limit_policy.py", "python"),
     ("backend/test_super_admin_dashboard.py", "python"),
+    ("backend/test_super_admin_canteen_lifecycle.py", "python"),
 ]
 
 FRONTEND_SUITES = [
@@ -69,6 +70,7 @@ FRONTEND_SUITES = [
     ("frontend/test_order_tracking_session_lookup.mjs", "node"),
     ("frontend/test_order_price_confirmation.mjs", "node"),
     ("frontend/test_super_admin_dashboard_contract.mjs", "node"),
+    ("frontend/test_super_admin_canteen_contract.mjs", "node"),
 ]
 
 INFRASTRUCTURE_OPTIONAL_SUITES = [

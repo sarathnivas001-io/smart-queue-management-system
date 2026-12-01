@@ -1,12 +1,14 @@
 """Canteen and Counter business services."""
 
 import logging
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.canteen import Canteen, Counter
-from app.models.enums import UserRole
+from app.models.enums import OrderStatus, SessionStatus, UserRole
+from app.models.order import Order
+from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 from app.schemas.canteen import CanteenCreate, CanteenUpdate
 from app.schemas.counter import CounterCreate, CounterUpdate
@@ -27,6 +29,18 @@ class CounterNumberAlreadyExistsError(Exception):
 class CanteenNotFoundError(Exception):
     """Raised when a requested canteen does not exist or is inaccessible."""
     pass
+
+
+class CanteenLifecycleConflictError(Exception):
+    """Raised when a canteen has live work that prevents deactivation."""
+
+    def __init__(self, active_sessions: int, outstanding_orders: int):
+        self.active_sessions = active_sessions
+        self.outstanding_orders = outstanding_orders
+        super().__init__(
+            "Canteen cannot be deactivated while it has "
+            f"{active_sessions} active session(s) or {outstanding_orders} outstanding order(s)."
+        )
 
 
 class CounterNotFoundError(Exception):
@@ -97,6 +111,8 @@ async def list_canteens(
     user: User,
     page: int = 1,
     size: int = 20,
+    search: str | None = None,
+    is_active: bool | None = None,
 ) -> tuple[list[Canteen], int]:
     """
     Retrieves paginated canteens filtered according to user role:
@@ -115,6 +131,19 @@ async def list_canteens(
             CanteenStaff.is_active.is_(True),
         )
         base_query = select(Canteen).where(Canteen.id.in_(assigned_subquery))
+
+    if search:
+        pattern = f"%{search.strip()}%"
+        if pattern != "%%":
+            base_query = base_query.where(
+                or_(
+                    Canteen.name.ilike(pattern),
+                    Canteen.code.ilike(pattern),
+                    Canteen.location.ilike(pattern),
+                )
+            )
+    if is_active is not None:
+        base_query = base_query.where(Canteen.is_active.is_(is_active))
 
     # Count total matching rows
     count_query = select(func.count()).select_from(base_query.subquery())
@@ -140,6 +169,46 @@ async def update_canteen(
     Protected fields such as ID, code, and timestamps are not altered.
     """
     update_data = canteen_in.model_dump(exclude_unset=True)
+    if update_data.get("is_active") is False and canteen.is_active:
+        locked_result = await db.execute(
+            select(Canteen)
+            .where(Canteen.id == canteen.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        locked_canteen = locked_result.scalar_one_or_none()
+        if locked_canteen is None:
+            raise CanteenNotFoundError(f"Canteen with ID {canteen.id} not found.")
+        canteen = locked_canteen
+
+        active_sessions = int(
+            (await db.execute(
+                select(func.count(ServiceSession.id))
+                .join(Counter, ServiceSession.counter_id == Counter.id)
+                .where(Counter.canteen_id == canteen.id, ServiceSession.status == SessionStatus.ACTIVE)
+            )).scalar_one()
+        )
+        outstanding_orders = int(
+            (await db.execute(
+                select(func.count(Order.id))
+                .join(ServiceSession, Order.session_id == ServiceSession.id)
+                .join(Counter, ServiceSession.counter_id == Counter.id)
+                .where(
+                    Counter.canteen_id == canteen.id,
+                    Order.status.in_(
+                        (
+                            OrderStatus.PENDING,
+                            OrderStatus.PLACED,
+                            OrderStatus.IN_PREPARATION,
+                            OrderStatus.READY_FOR_PICKUP,
+                        )
+                    ),
+                )
+            )).scalar_one()
+        )
+        if active_sessions or outstanding_orders:
+            raise CanteenLifecycleConflictError(active_sessions, outstanding_orders)
+
     for field, value in update_data.items():
         setattr(canteen, field, value)
 

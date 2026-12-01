@@ -7,7 +7,7 @@ This records verified workspace changes and checks, not reconstructed commits.
 - Updated `AGENTS.md` with task-scoped inspection, reuse of verified evidence, targeted-test/full-suite selection, bounded command timeouts, and concise checkpoint reporting while preserving all security and acceptance gates.
 - Implemented approved G09 checkout price confirmation/conflict and item/category availability behavior with ordered catalog locks; implemented G10 post-commit assignment socket invalidation and staff event scope revalidation; implemented G18 shared Redis sliding-window limits and fail-closed responses. See source, tests, `DECISIONS.md` and `docs/API_CONTRACT.md`.
 - Added 7 deterministic G18 tests and included the new price-confirmation regression, bringing the standard suite to 50 cases. Strengthened the runner to require a `sqms_test_*` database and explicit non-default loopback API target.
-- Current full regression is **47/50 suites; 1,207 passed and 12 failed checks; exit 1**. All three failing suites require live Redis Pub/Sub event delivery. User explicitly chose to skip live Redis verification; no assertions were removed or waived.
+- At that checkpoint, full regression was **47/50 suites; 1,207 passed and 12 failed checks; exit 1** because the three event suites needed live Redis Pub/Sub. This was superseded by the 2026-12-01 isolated Redis and full-regression verification below; no assertions were removed or waived.
 - Production build succeeded with 100 modules and the known large-chunk warning (516.95 kB minified JS).
 - Browser control host was unavailable, so there is no current CRUD submission or post-G09 browser evidence. The current extended Gate 16 harness was skipped by user instruction; previous Gate 16 evidence remains historical.
 - Safety finding: an earlier regression request reached a pre-existing API at `127.0.0.1:8000`; its database is unknown and may have been affected. No cleanup or further request was made. Current runner and full run used only an isolated test DB/API.
@@ -45,3 +45,10 @@ This records verified workspace changes and checks, not reconstructed commits.
 ## Earlier history
 
 The earlier handover/audit is recorded in ROADMAP.md. Reported historical suite totals remain unverified because supporting logs/commands were not recovered.
+
+## 2026-12-01 - Targeted pre-Milestone 10 verification closure
+
+- Corrected Gate 16 harness fixtures so shared-read quotas use a dedicated active customer and Retry-After checks handle case-insensitive response headers. No application source changed.
+- Gate 16 current two-worker live verification passed 19 assertions on isolated, persistence-disabled loopback Memurai.
+- Final standard regression passed 50/50 suites and 1,233 checks with UTF-8 process output.
+- Recorded remaining G06/G11 browser, G15 read-only incident review, G09 concurrency, G18 workload and G19 deployment prerequisites. Milestone 10 remains unstarted.

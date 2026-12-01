@@ -60,6 +60,7 @@ from app.models.user import CanteenStaff, User
 
 from test_support.safety import require_isolated_test_api_base
 API_BASE = require_isolated_test_api_base()
+WS_BASE = API_BASE.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
 passed = 0
 failed = 0
 
@@ -113,7 +114,7 @@ class LiveWebSocketClient:
         if code != 200 or "ticket" not in data:
             raise RuntimeError(f"Failed to obtain WS ticket: {code} {data}")
         ticket = data["ticket"]
-        self.ws = await websockets.connect(f"ws://127.0.0.1:8000/api/v1/ws?ticket={ticket}")
+        self.ws = await websockets.connect(f"{WS_BASE}/ws?ticket={ticket}")
         self._listener_task = asyncio.create_task(self._listen())
         await asyncio.sleep(0.05)
 
@@ -125,6 +126,15 @@ class LiveWebSocketClient:
                     self.received_messages.append(parsed)
         except (asyncio.CancelledError, websockets.ConnectionClosed):
             pass
+
+    async def wait_for_close(self, expected_code: int = 1008, timeout: float = 1.5) -> bool:
+        if self._listener_task is None or self.ws is None:
+            return False
+        try:
+            await asyncio.wait_for(asyncio.shield(self._listener_task), timeout=timeout)
+        except asyncio.TimeoutError:
+            return False
+        return self.ws.close_code == expected_code
 
     def clear(self):
         self.received_messages.clear()
@@ -361,6 +371,8 @@ async def run_permission_lifecycle_suite():
             token=t_admin,
         )
         assert_test(c == 200 and mod_resp.get("staff_role") == "CASHIER", f"Admin updated staff role to CASHIER (HTTP {c})")
+        assert_test(await ws_client.wait_for_close(), "Role change invalidated the existing WebSocket (close 1008)")
+        await ws_client.connect()
 
         # 3.1 CASHIER retains read permissions
         c, _ = api_request("GET", f"/canteens/{canteen_id}/counters/{ctr1_id}/queue", token=t_staff)
@@ -416,6 +428,8 @@ async def run_permission_lifecycle_suite():
             c == 200 and reassign_resp.get("counter_id") == ctr2_id and reassign_resp.get("staff_role") == "OPERATOR",
             f"Admin reassigned staff to Counter 2 as OPERATOR (HTTP {c})",
         )
+        assert_test(await ws_client.wait_for_close(), "Counter reassignment invalidated the existing WebSocket (close 1008)")
+        await ws_client.connect()
 
         # 4.1 Counter 1 access immediately revoked
         c, _ = api_request("GET", f"/canteens/{canteen_id}/counters/{ctr1_id}/queue", token=t_staff)
@@ -478,6 +492,7 @@ async def run_permission_lifecycle_suite():
             token=t_admin,
         )
         assert_test(c == 200 and deact_resp.get("is_active") is False, f"Admin soft-deactivated staff assignment (HTTP {c})")
+        assert_test(await ws_client.wait_for_close(), "Assignment deactivation invalidated the existing WebSocket (close 1008)")
 
         # 5.1 Immediate REST permission revocation
         c, _ = api_request("GET", f"/canteens/{canteen_id}/counters/{ctr2_id}/queue", token=t_staff)
@@ -517,6 +532,7 @@ async def run_permission_lifecycle_suite():
             token=t_admin,
         )
         assert_test(c == 200 and react_resp.get("is_active") is True, f"Admin reactivated staff assignment (HTTP {c})")
+        await ws_client.connect()
 
         # 6.1 Immediate REST access restoration
         c, _ = api_request("GET", f"/canteens/{canteen_id}/counters/{ctr2_id}/queue", token=t_staff)

@@ -44,7 +44,7 @@ from app.models.user import CanteenStaff, User
 
 from test_support.safety import require_isolated_test_api_base
 API_BASE = require_isolated_test_api_base()
-WS_BASE = "ws://127.0.0.1:8000/api/v1"
+WS_BASE = API_BASE.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
 passed = 0
 failed = 0
 

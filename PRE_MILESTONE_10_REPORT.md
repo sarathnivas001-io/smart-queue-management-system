@@ -2,7 +2,7 @@
 
 **Assessment date:** 2026-12-01 (Asia/Kolkata)
 **Readiness:** **NOT READY**
-**Closure commit:** `4e1d484` (`Close approved pre-Milestone 10 remediation`), locally committed after `1847c07`; no remote operation was performed.
+**Starting checkpoint:** `e9945a6` (`Record pre-M10 closure checkpoint`). This report records the follow-up verification closure; changes remain local.
 **Scope:** authorized pre-M10 policies and verification only. No Milestone 10 feature implementation has started.
 
 ## Work completed
@@ -19,36 +19,36 @@
 
 | Check | Current result |
 |---|---|
-| Full standard regression | `python backend/run_all_tests.py`: exit 1; 47/50 suites; 1,207 passed checks; 12 failed checks; 106.1 seconds. Explicit DB `sqms_test_codex_20261130`; owned API `http://127.0.0.1:18101/api/v1`; UTF-8. |
-| Failed suites | `test_stage9_9_gap_closure.py` (5 Redis Pub/Sub event assertions); `test_stage9_10_staff_permission_lifecycle.py` (4 WebSocket event assertions); `test_stage9_10_websocket_security.py` (3 event-stream/isolation assertions). REST revocation and other checks pass. These failures are visible and not waived. |
-| G18 deterministic tests | `backend/test_stage10_rate_limit_policy.py`: 7/7 pass with fake Redis, covering thresholds, concurrency, idempotent replay, key privacy, proxy identity, Redis outage response and production config validation. No live shared-worker evidence. |
-| Frontend regressions | Included in full run: pagination 19/19; amount fields 5/5; admin menu contract 3/3; tracking lookup 7/7; price confirmation 4/4. |
-| Production frontend build | `npm.cmd run build -- --outDir .build-pre-m10-closure`: exit 0; 100 modules; 516.95 kB minified JS chunk warning. Initial sandbox attempt was denied reading Vite/esbuild files; user approved elevated retry. |
-| API contract inventory | 31/31 OpenAPI HTTP path templates represented; route/client method scan found no missing `canteenService` or `orderService` export. |
-| G16 live Redis | Current two-worker harness with new G10/G18 assertions was not run because the user explicitly selected “Skip live Redis verification.” Prior Gate 16 success on isolated Memurai is historical evidence from before these additions. Existing Memurai service/data were not modified. |
-| Browser acceptance | Browser control host unavailable; Brave had only a New Tab and no authenticated QA session. Prior November browser scenarios are historical; no admin CRUD mutations or post-G09 confirmation were submitted in this closure. |
-| Local runtime cleanup | The API process launched for this run on port 18101 was stopped. No current test/build process is pending. |
+| Full standard regression | Final `backend/venv/Scripts/python.exe backend/run_all_tests.py`: **50/50 suites; 1,233 passed checks; 0 failed; exit 0; 229.0 seconds**. Targeted `sqms_test_codex_20261130`; owned API `http://127.0.0.1:18101/api/v1`; Python child output configured UTF-8. Owned API stopped afterward. |
+| Encoding rerun | Preceding full attempt: 49/50 suites, 1,220 passed checks and zero failed assertions. One suite stopped while printing a passing rupee assertion under CP1252. Process-scoped UTF-8 rerun passed. |
+| Targeted G09/G10/G18 | Order creation 19/19, idempotency 21/21, cart revalidation 17/17, staff permission lifecycle 44/44, deterministic rate-limit policy 7/7. Included again in the passing full run. |
+| Gate 16 live Redis | Current two-worker harness exit 0 with 19 live assertions using loopback persistence-disabled Memurai `127.0.0.1:16437`, Redis DB14 and the isolated test DB. Verifies cross-worker order event delivery/isolation, reconnect/reconciliation, ticket replay/invalid/expired/inactive rejection, assignment revocation/socket closure/REST denial/reconnect/current scope/unrelated assignment retention, plus shared read/admin/login 429 and Retry-After. Existing Memurai service/config/data unchanged. |
+| G18 capacity and outage | Seven deterministic tests pass, including fail-closed fake-Redis outage behavior. Live shared quotas pass. No live Redis-outage test or measured workload profile. Peak active users, request rate, canteen order burst, NAT populations, retries/reconnects, admin bulk rate, worker count, Redis throughput and latency remain unknown. |
+| Frontend regressions | Final full run: pagination 19/19; order amount fields 5/5; admin menu contract 3/3; tracking lookup 7/7; price confirmation 4/4. |
+| Production frontend build | Prior approved build remains valid because no frontend or build input changed in this targeted closure. `npm.cmd run build -- --outDir .build-pre-m10-closure`: exit 0; 100 modules; 516.95 kB minified JS chunk warning. |
+| Browser acceptance | Browser access host unavailable; Brave has only a New Tab. No authenticated customer/staff workflow, administrator CRUD mutation, post-G09 amount confirmation or reconfirmation was submitted. |
+| API contract inventory | 31/31 OpenAPI HTTP path templates are represented; route/client scan found no missing `canteenService` or `orderService` export. |
 
-The historical 48-suite/1,212-check pass and prior Gate 16 live result are retained as baseline evidence. They do not cover the later G09/G10/G18 work or replace the current 47/50 result.
+The historical 48-suite/1,212-check pass remains labeled historical and is not used in place of the current 50-suite result.
 
 ## Data-isolation incident
 
-Before the explicit test-target guard was added, one earlier regression attempt sent HTTP test requests to a pre-existing service on `127.0.0.1:8000`. The service's configured database could not be established, so those requests may have changed application data. The service was not stopped, cleaned, reset or queried further. We cannot claim the development database was untouched over the whole work period. The later full run used only the isolated test DB and port 18101. G15 remains partial pending operator review of the pre-existing service/database.
+Before the explicit test-target guard was added, an earlier regression attempt sent HTTP test requests to a pre-existing API on `127.0.0.1:8000`. Read-only recovery identified 22 historical test scripts hard-coded to that base, covering user/canteen/counter/staff/category/menu/session/order workflows. Available evidence does not establish which scripts or requests completed, request bodies, fixture IDs, or the service database. The port has no listener now and process/history metadata could not be read. No cleanup, reset or further request was made. G15 remains partial pending the operator identifying the service/database from configuration, logs or backup and reviewing likely fixtures read-only.
 
 ## Gate assessment
 
-- **PASS:** G02, G03, G07, G08, G12, G13, G14, G17.
-- **PARTIAL:** G01, G04, G05, G06, G09, G10, G11, G15, G16, G18.
+- **PASS:** G01, G02, G03, G05, G07, G08, G10, G12, G13, G14, G16, G17.
+- **PARTIAL:** G04, G06, G09, G11, G15, G18.
 - **BLOCKED:** G19 (no approved deployment target and no target-specific live checks).
-- The detailed evidence and outstanding requirements are in `VERIFICATION_GATES.md`.
+- Detailed evidence and outstanding requirements are in `VERIFICATION_GATES.md`.
 
 ## Remaining mandatory prerequisites
 
-1. Operator review of the pre-existing port-8000 API/database and whether test-created data needs safe remediation.
-2. Restore browser automation/access and authenticated isolated QA sessions; complete customer/staff acceptance and administrator create/read/update/soft-deactivate, validation, authorization, and resource-isolation submissions. Recheck G09 price-conflict display/reconfirmation.
-3. Run the current Gate 16 harness and full regression using a working, isolated, loopback Redis-compatible instance. Verify G10 revocation races and G18 shared quotas/outage behavior; resolve any failures.
-4. Review G18 limits against measured peak-hour traffic; no traffic/capacity data is available.
-5. Complete local G19 checks that do not require a target. For G19 PASS, approve a deployment target and execute target-specific TLS, backup/restore, secrets, capacity and security checks.
-6. Preserve the local-only commit. Do not include generated output or private environment files, and do not perform remote Git operations.
+1. G06/G11 browser acceptance: restore browser access and authenticated isolated QA sessions; submit customer/staff workflows, corrected order amounts and price reconfirmation, and administrator CRUD/validation/authorization/resource-isolation mutations.
+2. G15 operator review: identify the former port-8000 service/database and inspect likely test fixtures read-only; no cleanup is authorized by this evidence.
+3. G09: complete remaining deterministic availability/category-change interleavings and browser confirmation after final UI behavior.
+4. G18: compare approved limits with measured peak-hour traffic. Required assumptions/data are missing for users, request/order bursts, NAT sharing, retries/reconnects, administrative bulk work, worker count and Redis capacity/latency. Shared live quotas passed; live outage behavior remains unverified, while deterministic fail-closed tests pass.
+5. G19 stays blocked until a deployment target and target-specific actions are approved. Provider-independent readiness preparation is already recorded; no public deployment is authorized.
+6. Preserve local Git history; no remote operations.
 
 **Conclusion:** SQMS is not ready to start Milestone 10. Do not begin Milestone 10 until all mandatory prerequisites are satisfied and the gate ledger is updated with evidence.

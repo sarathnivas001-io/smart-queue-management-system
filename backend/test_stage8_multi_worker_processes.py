@@ -120,6 +120,10 @@ def _request_with_headers(url: str, method: str = "GET", headers: dict | None = 
         return exc.code, payload, dict(exc.headers)
 
 
+def _has_retry_after(headers: dict) -> bool:
+    return any(key.lower() == "retry-after" and bool(value) for key, value in headers.items())
+
+
 def _get_json(url: str, timeout: float = 2.0) -> dict:
     with urllib.request.urlopen(url, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
@@ -267,10 +271,11 @@ async def run_multi_worker_verification() -> bool:
         async with session_factory() as db:
             primary = User(email=f"stage8-multi-{test_id}-primary@acceptance.test", hashed_password="not-used", full_name="Stage 8 Customer", role=UserRole.CUSTOMER, is_active=True)
             unrelated = User(email=f"stage8-multi-{test_id}-unrelated@acceptance.test", hashed_password="not-used", full_name="Stage 8 Unrelated", role=UserRole.CUSTOMER, is_active=True)
+            rate_limited = User(email=f"stage8-multi-{test_id}-rate-limit@acceptance.test", hashed_password="not-used", full_name="Stage 8 Rate Limit Customer", role=UserRole.CUSTOMER, is_active=True)
             staff = User(email=f"stage8-multi-{test_id}-staff@acceptance.test", hashed_password="not-used", full_name="Stage 8 Operator", role=UserRole.STAFF, is_active=True)
             super_admin = User(email=f"stage8-multi-{test_id}-admin@acceptance.test", hashed_password="not-used", full_name="Stage 8 Revocation Admin", role=UserRole.SUPER_ADMIN, is_active=True)
             canteen = Canteen(name=f"Stage 8 {test_id[:10]}", code=f"G16-{test_id[:20]}", is_active=True)
-            db.add_all([primary, unrelated, staff, super_admin, canteen])
+            db.add_all([primary, unrelated, rate_limited, staff, super_admin, canteen])
             await db.flush()
             counter = Counter(canteen_id=canteen.id, counter_number=1, name="Gate 16 Counter", is_active=True)
             counter2 = Counter(canteen_id=canteen.id, counter_number=2, name="Gate 16 Unrelated Counter", is_active=True)
@@ -283,9 +288,9 @@ async def run_multi_worker_verification() -> bool:
             unrelated_assignment = CanteenStaff(user_id=staff.id, canteen_id=canteen.id, counter_id=counter2.id, staff_role=StaffRole.OPERATOR, is_active=True)
             db.add_all([item, session, assignment, unrelated_assignment])
             await db.commit()
-            for obj in (primary, unrelated, staff, super_admin, canteen, counter, counter2, category, item, session, assignment, unrelated_assignment):
+            for obj in (primary, unrelated, rate_limited, staff, super_admin, canteen, counter, counter2, category, item, session, assignment, unrelated_assignment):
                 await db.refresh(obj)
-            users = [primary, unrelated, staff]
+            users = [primary, unrelated, staff, rate_limited]
             ids = {
                 "canteen": canteen.id,
                 "counter": counter.id,
@@ -485,8 +490,9 @@ async def run_multi_worker_verification() -> bool:
                 raise AssertionError("Reconnected staff socket received an incorrectly scoped event.")
         print("[PASS] Stale event scope was rejected and unrelated assignment events remained available.")
 
-        # Four requests through two workers share the same per-user bucket.
-        unrelated_headers = {"Authorization": f"Bearer {create_access_token(users[1].id)}"}
+        # Use a dedicated active customer with no earlier REST requests so
+        # unrelated lifecycle checks cannot consume the deliberately small bucket.
+        unrelated_headers = {"Authorization": f"Bearer {create_access_token(users[3].id)}"}
         read_results = []
         for worker in (0, 1, 0, 1):
             code, _, response_headers = await asyncio.to_thread(
@@ -495,7 +501,7 @@ async def run_multi_worker_verification() -> bool:
                 "GET", unrelated_headers, None,
             )
             read_results.append((code, response_headers))
-        if [code for code, _ in read_results] != [200, 200, 200, 429] or not read_results[-1][1].get("Retry-After"):
+        if [code for code, _ in read_results] != [200, 200, 200, 429] or not _has_retry_after(read_results[-1][1]):
             raise AssertionError(f"Cross-worker authenticated-read rate limit failed: {read_results!r}")
         print("[PASS] Shared authenticated-read limit returned HTTP 429 and Retry-After across workers.")
 
@@ -509,7 +515,7 @@ async def run_multi_worker_verification() -> bool:
             f"{WORKER_URLS[1]}/api/v1/canteens/{ids['canteen']}/staff/{ids['unrelated_assignment']}",
             "PATCH", admin_headers, {"is_active": True},
         )
-        if admin_first != 200 or admin_second != 429 or not admin_headers_second.get("Retry-After"):
+        if admin_first != 200 or admin_second != 429 or not _has_retry_after(admin_headers_second):
             raise AssertionError(f"Shared admin mutation limit failed: {admin_first}/{admin_second}.")
         print("[PASS] Shared administrator mutation limit returned HTTP 429 and Retry-After across workers.")
 
@@ -521,7 +527,7 @@ async def run_multi_worker_verification() -> bool:
                 {"username": f"missing-{test_id}@acceptance.test", "password": "wrong-password"},
             )
             login_results.append((code, headers))
-        if [code for code, _ in login_results] != [401, 401, 429] or not login_results[-1][1].get("Retry-After"):
+        if [code for code, _ in login_results] != [401, 401, 429] or not _has_retry_after(login_results[-1][1]):
             raise AssertionError(f"Shared login account/IP limit failed: {[code for code, _ in login_results]!r}")
         print("[PASS] Shared login account/IP limit returned HTTP 429 and Retry-After across workers.")
 

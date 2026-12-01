@@ -61,6 +61,7 @@ from app.models.user import CanteenStaff, User
 
 from test_support.safety import require_isolated_test_api_base
 API_BASE = require_isolated_test_api_base()
+WS_BASE = API_BASE.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
 passed = 0
 failed = 0
 
@@ -114,7 +115,7 @@ class RealWebSocketClient:
         if code != 200 or "ticket" not in data:
             raise RuntimeError(f"Failed to obtain WS ticket: {code} {data}")
         ticket = data["ticket"]
-        self.ws = await websockets.connect(f"ws://127.0.0.1:8000/api/v1/ws?ticket={ticket}")
+        self.ws = await websockets.connect(f"{WS_BASE}/ws?ticket={ticket}")
         self._listener_task = asyncio.create_task(self._listen())
         await asyncio.sleep(0.05)
 

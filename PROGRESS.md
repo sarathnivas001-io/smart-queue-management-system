@@ -7,7 +7,7 @@
 ## Current checkpoint
 
 - Development remains at Milestone 9, Stage 9.10.7. Pre-M10 policy remediation is implemented locally; Milestone 10 feature work has not started.
-- Current committed base is `1847c07`; approved changes are in the worktree pending final review/commit.
+- Current local commit is `4e1d484` (`Close approved pre-Milestone 10 remediation`), after base `1847c07`. No remote operation was performed.
 - G09 checkout now sends customer-confirmed unit prices, rejects changed prices or unavailable items with structured 409 responses, locks menu/category rows in deterministic ID order, and preserves one-transaction token/order/item snapshot creation and idempotent replay.
 - G10 assignment changes publish post-commit invalidation; local/cross-worker handlers close user sockets; staff event delivery and reconnect check database assignment scope.
 - G18 adds shared Redis sliding-window limits and the approved defaults, 429/Retry-After, fail-closed HTTP 503, trusted-proxy identity handling, hashed Redis key components, WebSocket refusal, and allowance for same-key order retries. Token refresh remains dormant because no route exists.

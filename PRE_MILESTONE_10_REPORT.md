@@ -2,7 +2,7 @@
 
 **Assessment date:** 2026-12-01 (Asia/Kolkata)
 **Readiness:** **NOT READY**
-**Current committed base:** `1847c07` (`Record approved pre-M10 policies and audit`)
+**Closure commit:** `4e1d484` (`Close approved pre-Milestone 10 remediation`), locally committed after `1847c07`; no remote operation was performed.
 **Scope:** authorized pre-M10 policies and verification only. No Milestone 10 feature implementation has started.
 
 ## Work completed
@@ -38,7 +38,7 @@ Before the explicit test-target guard was added, one earlier regression attempt 
 ## Gate assessment
 
 - **PASS:** G02, G03, G07, G08, G12, G13, G14, G17.
-- **PARTIAL:** G01, G04, G05, G06, G09, G10, G11, G15, G16, G18, G20 (until this closure is committed).
+- **PARTIAL:** G01, G04, G05, G06, G09, G10, G11, G15, G16, G18.
 - **BLOCKED:** G19 (no approved deployment target and no target-specific live checks).
 - The detailed evidence and outstanding requirements are in `VERIFICATION_GATES.md`.
 
@@ -49,6 +49,6 @@ Before the explicit test-target guard was added, one earlier regression attempt 
 3. Run the current Gate 16 harness and full regression using a working, isolated, loopback Redis-compatible instance. Verify G10 revocation races and G18 shared quotas/outage behavior; resolve any failures.
 4. Review G18 limits against measured peak-hour traffic; no traffic/capacity data is available.
 5. Complete local G19 checks that do not require a target. For G19 PASS, approve a deployment target and execute target-specific TLS, backup/restore, secrets, capacity and security checks.
-6. Review and commit the verified local worktree without generated output, private environment files, or remote Git operations.
+6. Preserve the local-only commit. Do not include generated output or private environment files, and do not perform remote Git operations.
 
 **Conclusion:** SQMS is not ready to start Milestone 10. Do not begin Milestone 10 until all mandatory prerequisites are satisfied and the gate ledger is updated with evidence.

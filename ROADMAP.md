@@ -23,4 +23,4 @@ Approved G09 order price/availability, G10 assignment revocation, G18 rate limit
 3. Run the current two-worker harness and full regression against a user-approved isolated Redis-compatible listener; verify G10 revocation races and G18 shared limits/outage behavior.
 4. Review G18 thresholds against measured peak-hour traffic.
 5. Approve a G19 deployment target before target-specific TLS, backup/recovery, secret, capacity and security checks. No hosting/deployment is authorized.
-6. Commit only reviewed files locally; do not include generated output or private environment data, and do not perform remote Git operations.
+6. Closure is committed locally as `4e1d484`; do not include generated output or private environment data in future commits, and do not perform remote Git operations.

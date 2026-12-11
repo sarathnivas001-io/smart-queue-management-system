@@ -53,3 +53,21 @@ Thumbs.db
 
 # Temporary local verification infrastructure
 .test-infra/
+/.tmp/
+performance/.local/
+performance/.venv/
+monitoring/.local/
+monitoring/results/**/runtime/
+
+# Raw local verification evidence is retained locally; publish only reviewed
+# summaries and screenshots from the curated public locations.
+/artifacts/application-regression/
+/artifacts/ui-redesign/screenshots/
+/artifacts/ui-redesign/verification-matrix.md
+/monitoring/results/
+/monitoring/prometheus/targets/development.json
+/monitoring/prometheus/targets/performance.json
+/performance/results/
+/STAGE_12_2_REPORT.md
+/APPLICATION_ACCEPTANCE_REPORT.md
+/backend/run_regression_resume.py

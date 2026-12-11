@@ -135,7 +135,7 @@ No platform configuration file was added: service identifiers, frontend/API host
 ## 8. Deferred scope and preserved records
 
 - UI redesign and owner-reported application acceptance remain complete; this preparation makes no UI or business-logic changes.
-- Stage 12.2 remains deferred and unaccepted. No Prometheus/Grafana services were started. Protected `STAGE_12_2_REPORT.md` must remain unchanged at SHA-256 `18DE0B0F4F691FA8F36324D1D3341B882A52D74CD9DBAC6DF0BC3084D0D31138`.
+- Stage 12.2 remains deferred and unaccepted. No Prometheus/Grafana services were started. The original Stage 12.2 report and detailed local verification evidence are retained locally and excluded from public publication.
 - The historical Stage 11.5 order-fingerprint incident and affected records remain preserved. Do not copy the records or evidence database into the hosted demo.
 - No Stage 12.3, Milestone 13, cloud resource, payment plan, or deployment was started.
 

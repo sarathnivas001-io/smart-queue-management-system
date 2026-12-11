@@ -1,0 +1,36 @@
+groups:
+  - name: sqms-http-recording
+    interval: 15s
+    rules:
+      - record: sqms:http_requests_per_second:rate5m
+        expr: sum by (environment, instance, process) (rate(sqms_http_requests_total[5m]))
+      - record: sqms:http_5xx_ratio:rate5m
+        expr: sum by (environment, instance, process) (rate(sqms_http_requests_total{status_class="5xx"}[5m])) / clamp_min(sum by (environment, instance, process) (rate(sqms_http_requests_total[5m])), 1e-9)
+      - record: sqms:http_request_latency_seconds:p50
+        expr: histogram_quantile(0.50, sum by (environment, instance, process, le) (rate(sqms_http_request_duration_seconds_bucket[5m])))
+      - record: sqms:http_request_latency_seconds:p95
+        expr: histogram_quantile(0.95, sum by (environment, instance, process, le) (rate(sqms_http_request_duration_seconds_bucket[5m])))
+      - record: sqms:http_request_latency_seconds:p99
+        expr: histogram_quantile(0.99, sum by (environment, instance, process, le) (rate(sqms_http_request_duration_seconds_bucket[5m])))
+      - record: sqms:fleet_http_request_latency_seconds:p50
+        expr: histogram_quantile(0.50, sum by (environment, le) (rate(sqms_http_request_duration_seconds_bucket[5m])))
+      - record: sqms:fleet_http_request_latency_seconds:p95
+        expr: histogram_quantile(0.95, sum by (environment, le) (rate(sqms_http_request_duration_seconds_bucket[5m])))
+      - record: sqms:fleet_http_request_latency_seconds:p99
+        expr: histogram_quantile(0.99, sum by (environment, le) (rate(sqms_http_request_duration_seconds_bucket[5m])))
+      - record: sqms:orders_committed_per_second:rate5m
+        expr: sum by (environment, instance, process) (rate(sqms_orders_committed_total[5m]))
+      - record: sqms:order_creation_latency_seconds:p95
+        expr: histogram_quantile(0.95, sum by (environment, instance, process, le) (rate(sqms_order_creation_duration_seconds_bucket[5m])))
+      - record: sqms:fleet_order_creation_latency_seconds:p95
+        expr: histogram_quantile(0.95, sum by (environment, le) (rate(sqms_order_creation_duration_seconds_bucket[5m])))
+      - record: sqms:fleet_order_creation_latency_seconds:p99
+        expr: histogram_quantile(0.99, sum by (environment, le) (rate(sqms_order_creation_duration_seconds_bucket[5m])))
+      - record: sqms:rate_limit_rejections_per_second:rate5m
+        expr: sum by (environment, instance, process) (rate(sqms_rate_limit_decisions_total{outcome="rejected"}[5m]))
+      - record: sqms:db_pool_utilization:ratio
+        expr: sum by (environment, instance, process) (sqms_db_pool_connections_checked_out) / clamp_min(sum by (environment, instance, process) (sqms_db_pool_connections_capacity), 1)
+      - record: sqms:websocket_connections_active:sum
+        expr: sum by (environment, instance, process) (sqms_websocket_connections_active)
+      - record: sqms:redis_operation_failures_per_second:rate5m
+        expr: sum by (environment, instance, process) (rate(sqms_redis_operations_total{outcome=~"error|unavailable|cancelled"}[5m]))

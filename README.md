@@ -133,4 +133,6 @@ No public demo URL or demo credentials are published. Stage 12.2 Prometheus/Graf
 - Rate-limit capacity has not been validated against measured production traffic (G18 production work remains).
 - Target-specific production security, backup/restore, and deployment verification remain blocked (G19).
 - Stage 12.2 runtime dashboard verification is deferred; no monitoring acceptance is implied.
-- A historical Stage 11.5 order-fingerprint incident remains unresolved with its affected records preserved; see [`APPLICATION_ACCEPTANCE_REPORT.md`](APPLICATION_ACCEPTANCE_REPORT.md).
+- A historical Stage 11.5 order-fingerprint incident remains unresolved with affected records preserved; see the [verification summary](docs/public/PROJECT_VERIFICATION_SUMMARY.md).
+
+Monitoring configuration and dashboards are maintained in [`monitoring/`](monitoring/). Stage 12.2 runtime verification is deferred and unaccepted; see the [public monitoring status](docs/public/MONITORING_STATUS.md).

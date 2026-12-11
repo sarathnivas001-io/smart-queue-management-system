@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+  external_labels:
+    site: sqms-local
+
+rule_files:
+  - rules/recording_rules.yml
+  - rules/alert_rules.yml
+
+scrape_configs:
+  - job_name: sqms-development
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: [targets/development.json]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+
+  - job_name: sqms-performance
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: [targets/performance.json]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance

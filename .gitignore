@@ -65,6 +65,8 @@ monitoring/results/**/runtime/
 /artifacts/ui-redesign/screenshots/
 /artifacts/ui-redesign/verification-matrix.md
 /monitoring/results/
+/monitoring/README.md
+/monitoring/RUNBOOK.md
 /monitoring/prometheus/targets/development.json
 /monitoring/prometheus/targets/performance.json
 /performance/results/

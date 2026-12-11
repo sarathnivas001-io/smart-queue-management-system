@@ -1,0 +1,11 @@
+apiVersion: 1
+providers:
+  - name: SQMS Operations
+    orgId: 1
+    folder: SQMS Operations
+    type: file
+    disableDeletion: true
+    editable: false
+    updateIntervalSeconds: 30
+    options:
+      path: ./dashboards

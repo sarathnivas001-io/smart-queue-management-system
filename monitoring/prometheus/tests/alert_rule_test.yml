@@ -1,0 +1,79 @@
+evaluation_interval: 1m
+rule_files:
+  - ../rules/alert_rules.yml
+tests:
+  - name: critical-http-error-fires-and-recovers
+    interval: 1m
+    input_series:
+      - series: 'sqms_http_requests_total{environment="test",instance="backend-test",status_class="2xx"}'
+        values: '0+540x6 3240+0x7'
+      - series: 'sqms_http_requests_total{environment="test",instance="backend-test",status_class="5xx"}'
+        values: '0+60x6 360+0x7'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SQMSHTTP5xxRateCritical
+        exp_alerts:
+          - exp_labels:
+              environment: test
+              instance: backend-test
+              severity: critical
+              component: http
+            exp_annotations:
+              summary: SQMS HTTP 5xx ratio exceeds 5%
+              description: Unexpected server errors exceed the provisional critical threshold. Check application error logs and recent deployment/configuration changes.
+              runbook: monitoring/RUNBOOK.md#http-errors
+      - eval_time: 12m
+        alertname: SQMSHTTP5xxRateCritical
+        exp_alerts: []
+
+  - name: low-traffic-does-not-fire-error-alerts
+    interval: 1m
+    input_series:
+      - series: 'sqms_http_requests_total{environment="test",instance="backend-test",status_class="2xx"}'
+        values: '0+24x12'
+      - series: 'sqms_http_requests_total{environment="test",instance="backend-test",status_class="5xx"}'
+        values: '0+6x12'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SQMSHTTP5xxRateHigh
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: SQMSHTTP5xxRateCritical
+        exp_alerts: []
+
+  - name: warning-http-error-fires-without-critical-duplicate
+    interval: 1m
+    input_series:
+      - series: 'sqms_http_requests_total{environment="test",instance="backend-test",status_class="2xx"}'
+        values: '0+582x6 3492+0x7'
+      - series: 'sqms_http_requests_total{environment="test",instance="backend-test",status_class="5xx"}'
+        values: '0+18x6 108+0x7'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SQMSHTTP5xxRateHigh
+        exp_alerts:
+          - exp_labels:
+              environment: test
+              instance: backend-test
+              severity: warning
+              component: http
+            exp_annotations:
+              summary: SQMS HTTP 5xx ratio exceeds 1%
+              description: Unexpected server errors exceed the provisional warning threshold at meaningful request volume. Inspect normalized route and backend logs.
+              runbook: monitoring/RUNBOOK.md#http-errors
+      - eval_time: 6m
+        alertname: SQMSHTTP5xxRateCritical
+        exp_alerts: []
+
+  - name: missing-http-data-does-not-become-zero-or-fire
+    interval: 1m
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SQMSHTTP5xxRateHigh
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: SQMSHTTP5xxRateCritical
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: SQMSApplicationTargetUnavailable
+        exp_alerts: []

@@ -1,0 +1,166 @@
+groups:
+  - name: sqms-availability
+    rules:
+      - alert: SQMSApplicationTargetUnavailable
+        expr: up{job=~"sqms-(development|performance)"} == 0
+        for: 1m
+        labels: {severity: critical, component: application}
+        annotations:
+          summary: "SQMS backend scrape target is unavailable"
+          description: "Prometheus cannot scrape the target. This indicates target/scrape failure and does not by itself prove a dependency failure. Check the process, loopback binding and /metrics access."
+          runbook: "monitoring/RUNBOOK.md#application-target"
+      - alert: SQMSRedisUnavailable
+        expr: sqms_redis_available == 0
+        for: 1m
+        labels: {severity: critical, component: redis}
+        annotations:
+          summary: "SQMS required Redis dependency is unavailable"
+          description: "The application reports Redis unavailable. Verify the isolated Redis service and application REDIS_URL without changing unrelated services."
+          runbook: "monitoring/RUNBOOK.md#redis"
+      - alert: SQMSWebSocketSubscriberDisconnected
+        expr: sqms_redis_pubsub_subscriber_connected == 0
+        for: 1m
+        labels: {severity: critical, component: websocket}
+        annotations:
+          summary: "SQMS Pub/Sub subscriber is disconnected"
+          description: "Realtime event subscriber remains disconnected. Check Redis reachability and subscriber logs."
+          runbook: "monitoring/RUNBOOK.md#websocket-subscriber"
+
+  - name: sqms-performance
+    rules:
+      - alert: SQMSHTTP5xxRateHigh
+        expr: (sum by (environment, instance) (rate(sqms_http_requests_total{status_class="5xx"}[5m])) / clamp_min(sum by (environment, instance) (rate(sqms_http_requests_total[5m])), 1e-9) > 0.01) and (sum by (environment, instance) (rate(sqms_http_requests_total{status_class="5xx"}[5m])) / clamp_min(sum by (environment, instance) (rate(sqms_http_requests_total[5m])), 1e-9) <= 0.05) and (sum by (environment, instance) (rate(sqms_http_requests_total[5m])) > 1)
+        for: 5m
+        labels: {severity: warning, component: http}
+        annotations:
+          summary: "SQMS HTTP 5xx ratio exceeds 1%"
+          description: "Unexpected server errors exceed the provisional warning threshold at meaningful request volume. Inspect normalized route and backend logs."
+          runbook: "monitoring/RUNBOOK.md#http-errors"
+      - alert: SQMSHTTP5xxRateCritical
+        expr: (sum by (environment, instance) (rate(sqms_http_requests_total{status_class="5xx"}[5m])) / clamp_min(sum by (environment, instance) (rate(sqms_http_requests_total[5m])), 1e-9) > 0.05) and (sum by (environment, instance) (rate(sqms_http_requests_total[5m])) > 1)
+        for: 5m
+        labels: {severity: critical, component: http}
+        annotations:
+          summary: "SQMS HTTP 5xx ratio exceeds 5%"
+          description: "Unexpected server errors exceed the provisional critical threshold. Check application error logs and recent deployment/configuration changes."
+          runbook: "monitoring/RUNBOOK.md#http-errors"
+      - alert: SQMSHTTPP95LatencyHigh
+        expr: sqms:fleet_http_request_latency_seconds:p95 > 0.5
+        for: 5m
+        labels: {severity: warning, component: http}
+        annotations:
+          summary: "SQMS HTTP P95 latency exceeds 500 ms"
+          description: "Aggregate process-local P95 exceeds the provisional threshold. Inspect slow normalized routes, DB pool and Redis latency."
+          runbook: "monitoring/RUNBOOK.md#http-latency"
+      - alert: SQMSHTTPP95LatencyCritical
+        expr: sqms:fleet_http_request_latency_seconds:p95 > 1
+        for: 5m
+        labels: {severity: critical, component: http}
+        annotations:
+          summary: "SQMS HTTP P95 latency exceeds 1 second"
+          description: "HTTP request P95 exceeds the provisional critical threshold. Inspect slow routes, resource pressure and dependency health."
+          runbook: "monitoring/RUNBOOK.md#http-latency"
+      - alert: SQMSReadRouteP95LatencyHigh
+        expr: (histogram_quantile(0.95, sum by (environment, le) (rate(sqms_http_request_duration_seconds_bucket{method="GET"}[5m]))) > 0.3) and (sum by (environment) (rate(sqms_http_requests_total{method="GET"}[5m])) > 1)
+        for: 5m
+        labels: {severity: warning, component: http}
+        annotations:
+          summary: "SQMS GET-route P95 latency exceeds 300 ms"
+          description: "The provisional read-route latency signal is elevated. Inspect normalized GET routes and dependency/pool metrics; this is not a production SLO."
+          runbook: "monitoring/RUNBOOK.md#http-latency"
+      - alert: SQMSOrderCreationP95Slow
+        expr: sqms:fleet_order_creation_latency_seconds:p95 > 0.5
+        for: 5m
+        labels: {severity: warning, component: orders}
+        annotations:
+          summary: "SQMS order creation P95 exceeds 500 ms"
+          description: "Order creation latency exceeds the provisional warning threshold. Check database query and transaction metrics."
+          runbook: "monitoring/RUNBOOK.md#http-latency"
+      - alert: SQMSOrderCreationP99Slow
+        expr: sqms:fleet_order_creation_latency_seconds:p99 > 1
+        for: 5m
+        labels: {severity: critical, component: orders}
+        annotations:
+          summary: "SQMS order creation P99 exceeds 1 second"
+          description: "Order creation latency exceeds the provisional critical threshold. Check database query and transaction metrics."
+          runbook: "monitoring/RUNBOOK.md#http-latency"
+      - alert: SQMSDatabasePoolUtilizationHigh
+        expr: sqms_db_pool_connections_checked_out / clamp_min(sqms_db_pool_connections_capacity, 1) > 0.8
+        for: 5m
+        labels: {severity: warning, component: postgresql}
+        annotations:
+          summary: "SQMS database pool utilization exceeds 80%"
+          description: "Checked-out connections exceed 80% of configured pool plus overflow capacity. Review long transactions and request concurrency."
+          runbook: "monitoring/RUNBOOK.md#postgresql-pool"
+      - alert: SQMSDatabasePoolUtilizationCritical
+        expr: sqms_db_pool_connections_checked_out / clamp_min(sqms_db_pool_connections_capacity, 1) > 0.95
+        for: 2m
+        labels: {severity: critical, component: postgresql}
+        annotations:
+          summary: "SQMS database pool utilization exceeds 95%"
+          description: "Connection pool is near exhaustion. Inspect checked-out connections and ensure requests close sessions promptly."
+          runbook: "monitoring/RUNBOOK.md#postgresql-pool"
+      - alert: SQMSDatabasePoolTimeouts
+        expr: increase(sqms_db_pool_timeouts_total[5m]) > 0
+        for: 1m
+        labels: {severity: warning, component: postgresql}
+        annotations:
+          summary: "SQMS database pool checkout timed out"
+          description: "At least one request dependency encountered a pool timeout. Check pool utilization and connection/session cleanup."
+          runbook: "monitoring/RUNBOOK.md#postgresql-pool"
+      - alert: SQMSRateLimiterFailClosed
+        expr: increase(sqms_rate_limit_decisions_total{outcome="unavailable"}[5m]) > 0
+        for: 1m
+        labels: {severity: warning, component: redis}
+        annotations:
+          summary: "SQMS rate limiter dependency failed closed"
+          description: "Rate-limited requests saw the required Redis dependency unavailable and were denied. Investigate Redis connectivity while preserving fail-closed behavior."
+          runbook: "monitoring/RUNBOOK.md#redis"
+      - alert: SQMSWebSocketReconnectsRepeated
+        expr: increase(sqms_redis_pubsub_reconnection_attempts_total[5m]) >= 3
+        for: 1m
+        labels: {severity: warning, component: websocket}
+        annotations:
+          summary: "SQMS WebSocket subscriber is repeatedly reconnecting"
+          description: "At least three Pub/Sub reconnect attempts occurred in five minutes. Inspect Redis availability and worker logs."
+          runbook: "monitoring/RUNBOOK.md#websocket-subscriber"
+      - alert: SQMSWebSocketSendFailures
+        expr: (sum by (environment, instance) (increase(sqms_websocket_delivery_failures_total[5m])) > 0) and (sum by (environment, instance) (increase(sqms_websocket_messages_received_total[5m])) > 10)
+        for: 2m
+        labels: {severity: warning, component: websocket}
+        annotations:
+          summary: "SQMS server-side WebSocket sends are failing"
+          description: "This observes local server send failures only and does not measure client-confirmed delivery. Check disconnects and Redis publication state."
+          runbook: "monitoring/RUNBOOK.md#websocket-subscriber"
+      - alert: SQMSWebSocketPublicationFailures
+        expr: (sum by (environment, instance) (increase(sqms_redis_publication_failures_total[5m])) > 0) and (sum by (environment, instance) (increase(sqms_websocket_messages_received_total[5m])) > 10)
+        for: 2m
+        labels: {severity: warning, component: websocket}
+        annotations:
+          summary: "SQMS Redis event publication failures occurred under event traffic"
+          description: "Publication failures are observed while the process handles more than ten inbound WebSocket messages in five minutes. This does not measure client-confirmed delivery."
+          runbook: "monitoring/RUNBOOK.md#websocket-subscriber"
+      - alert: SQMSHostMemoryPressureWarning
+        expr: sqms_host_available_memory_bytes < 3221225472
+        for: 5m
+        labels: {severity: warning, component: host}
+        annotations:
+          summary: "Host available memory is below 3 GiB"
+          description: "Application resource sampling reports low host available memory. This informational alert does not replace the 2 GiB workload safety guard."
+          runbook: "monitoring/RUNBOOK.md#memory"
+      - alert: SQMSHostMemoryPressureCritical
+        expr: sqms_host_available_memory_bytes < 2147483648
+        for: 1m
+        labels: {severity: critical, component: host}
+        annotations:
+          summary: "Host available memory is below 2 GiB"
+          description: "Host available memory is below the established safety floor. Stop optional workload activity safely and free memory from owned processes only."
+          runbook: "monitoring/RUNBOOK.md#memory"
+      - alert: SQMSOrderRollbacksObserved
+        expr: increase(sqms_order_transaction_rollbacks_total[5m]) > 0
+        for: 2m
+        labels: {severity: warning, component: orders}
+        annotations:
+          summary: "SQMS order transaction rollbacks were observed"
+          description: "An explicit order creation rollback path was recorded. Review correlated application logs; expected business rejections are not counted here."
+          runbook: "monitoring/RUNBOOK.md#http-errors"

@@ -20,6 +20,16 @@ class Settings(BaseSettings):
     ALLOWED_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     TRUSTED_PROXY_IPS: list[str] = []
 
+    # Internal observability settings. Metrics remain disabled unless explicitly enabled.
+    METRICS_ENABLED: bool = False
+    METRICS_COLLECTION_ENABLED: bool = True
+    METRICS_ALLOWED_NETWORKS: list[str] = ["127.0.0.1/32", "::1/128"]
+    STRUCTURED_LOGGING: bool = False
+    LOG_LEVEL: str = "INFO"
+    HEALTH_CHECK_TIMEOUT_SECONDS: float = 2.0
+    RESOURCE_METRICS_ENABLED: bool = True
+    RESOURCE_METRICS_INTERVAL_SECONDS: float = 5.0
+
     # Shared Redis rate limiting. Thresholds are requests per sliding window.
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_WINDOW_SECONDS: int = 60
@@ -29,9 +39,12 @@ class Settings(BaseSettings):
     RATE_LIMIT_READ_PER_MINUTE: int = 120
     RATE_LIMIT_ADMIN_MUTATION_PER_MINUTE: int = 30
     RATE_LIMIT_WEBSOCKET_PER_MINUTE: int = 10
+    # Allows isolated test runs to separate counters without changing policy.
+    # The default preserves the established Redis key namespace.
+    RATE_LIMIT_KEY_PREFIX: str = "sqms:rl"
 
     # PostgreSQL Database URL using asyncpg
-    # Example: postgresql+asyncpg://postgres:password@localhost:5432/sqms_db
+    # Keep PostgreSQL credentials in private DATABASE_URL configuration, not source code.
     DATABASE_URL: str = Field(repr=False)
 
     # Redis Configuration
@@ -53,6 +66,20 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_production_secret(self) -> "Settings":
         """Ensures insecure placeholder secrets cannot be used in production."""
+        if self.LOG_LEVEL.upper() not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL.")
+        if self.HEALTH_CHECK_TIMEOUT_SECONDS <= 0 or self.RESOURCE_METRICS_INTERVAL_SECONDS < 1:
+            raise ValueError("Health timeout must be positive and resource metric interval must be at least one second.")
+        if self.METRICS_ENABLED:
+            if not self.METRICS_ALLOWED_NETWORKS:
+                raise ValueError("METRICS_ALLOWED_NETWORKS must contain at least one trusted network when metrics are enabled.")
+            import ipaddress
+            try:
+                networks = [ipaddress.ip_network(entry, strict=False) for entry in self.METRICS_ALLOWED_NETWORKS]
+            except ValueError as exc:
+                raise ValueError("METRICS_ALLOWED_NETWORKS must contain valid IP networks.") from exc
+            if any(network.prefixlen == 0 for network in networks):
+                raise ValueError("Unrestricted metrics networks are not allowed.")
         if self.ENVIRONMENT.lower() in ("production", "prod"):
             insecure_placeholders = {
                 "change-this-secret-key-in-production",

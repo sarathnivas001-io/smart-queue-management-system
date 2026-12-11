@@ -4,10 +4,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.security import get_password_hash
 from app.core.redis import redis_manager
 from app.models.audit import AuditLog
 from app.models.enums import StaffRole, UserRole
 from app.models.user import CanteenStaff, User
+from app.schemas.super_admin_governance import GlobalUserCreate
 
 logger = logging.getLogger(__name__)
 SUPER_ADMIN_GOVERNANCE_LOCK_ID = 1042716
@@ -18,6 +20,10 @@ class GlobalUserNotFoundError(Exception):
 
 
 class FinalActiveSuperAdminError(Exception):
+    pass
+
+
+class GlobalUserEmailExistsError(Exception):
     pass
 
 
@@ -155,6 +161,56 @@ async def change_user_role(
             type(exc).__name__,
         )
     return target
+
+
+async def create_global_user(db: AsyncSession, actor: User, user_in: GlobalUserCreate) -> User:
+    """Create an active account at an explicit role under a recent Super Admin actor."""
+    from sqlalchemy.exc import IntegrityError
+
+    await lock_super_admin_governance(db)
+    fresh_actor = (
+        await db.execute(
+            select(User)
+            .where(User.id == actor.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if fresh_actor is None or not fresh_actor.is_active or fresh_actor.role != UserRole.SUPER_ADMIN:
+        raise PermissionError("Active Super Admin authorization is required.")
+
+    email = user_in.email.strip().lower()
+    if (await db.execute(select(User.id).where(User.email == email))).scalar_one_or_none() is not None:
+        raise GlobalUserEmailExistsError("An account with this email address already exists.")
+
+    user = User(
+        email=email,
+        hashed_password=await get_password_hash(user_in.password),
+        full_name=user_in.full_name.strip(),
+        role=user_in.role,
+        is_active=True,
+    )
+    db.add(user)
+    try:
+        await db.flush()
+        db.add(AuditLog(
+            actor_user_id=fresh_actor.id,
+            actor_label=f"user:{fresh_actor.id}",
+            action="user.account_created",
+            target_type="user",
+            target_id=str(user.id),
+            outcome="success",
+            details={"role": user.role.value},
+        ))
+        await db.commit()
+        await db.refresh(user)
+        return user
+    except IntegrityError:
+        await db.rollback()
+        raise GlobalUserEmailExistsError("An account with this email address already exists.") from None
+    except Exception:
+        await db.rollback()
+        raise
 
 
 async def change_user_status(db: AsyncSession, actor: User, target_user_id: int, is_active: bool) -> User:

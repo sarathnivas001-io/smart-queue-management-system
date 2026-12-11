@@ -1,7 +1,7 @@
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.enums import UserRole
 
@@ -10,6 +10,30 @@ class UserRoleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     role: UserRole
+
+
+class GlobalUserCreate(BaseModel):
+    """Super Admin account provisioning payload; never returned in responses."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=1, max_length=150)
+    role: UserRole
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: Any) -> Any:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("full_name")
+    @classmethod
+    def clean_full_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Full name cannot be empty or only whitespace.")
+        return cleaned
 
 
 class UserStatusUpdate(BaseModel):

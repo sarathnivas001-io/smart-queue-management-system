@@ -20,6 +20,8 @@ import { canteenService } from '../../services/canteenService.js';
 import { fetchAllPages } from '../../services/paginationUtils.js';
 import AssignStaffModal from '../../components/admin/AssignStaffModal.jsx';
 import EditStaffAssignmentModal from '../../components/admin/EditStaffAssignmentModal.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
+import counterDisplayName from '../../utils/counterDisplayName.js';
 
 export default function StaffManagement() {
   const { canteenId: routeCanteenId } = useParams();
@@ -143,7 +145,7 @@ export default function StaffManagement() {
 
         console.error('[StaffManagement] Failed to load staff roster:', err);
         if (err.status === 403) {
-          setError('Access denied: You do not possess canteen-wide Manager permissions to view or manage the staff roster.');
+          setError('Canteen-wide Manager access is required to manage staff.');
         } else if (err.status === 404) {
           setError('Canteen not found.');
         } else {
@@ -240,7 +242,7 @@ export default function StaffManagement() {
   };
 
   const handleAssignmentUpdated = (updatedAssignment) => {
-    showNotification(`Staff assignment #${updatedAssignment.id} updated successfully!`);
+    showNotification(`Staff assignment ${updatedAssignment.id} updated successfully!`);
     loadRosterData(false);
     refreshDashboardMetrics();
   };
@@ -252,16 +254,14 @@ export default function StaffManagement() {
   // Access restriction gate
   if (!canManageCanteen && !isLoading) {
     return (
-      <div className="portal-content staff-management-page">
+      <div className="portal-content staff-management-page sqms-ops-page sqms-admin-page">
         <div className="error-banner p-6">
-          <div className="error-title text-lg font-bold mb-2">Access Restricted: Staff Management</div>
+          <div className="error-title text-lg font-bold mb-2">Access restricted</div>
           <div className="error-message text-sm mb-4">
-            You do not possess an active canteen-wide <strong>MANAGER</strong> assignment for this canteen.
-            Under SQMS least-privilege security policies, only Canteen Administrators with canteen-wide management
-            authority or global Super Administrators can access the staff roster or assign personnel.
+            A canteen-wide manager assignment is required. Ask a Super Admin to update your access.
           </div>
           <Link to={`/admin/canteens/${targetCanteenId}/overview`} className="btn btn-primary btn-sm">
-            Return to Canteen Overview
+            Canteen overview
           </Link>
         </div>
       </div>
@@ -269,7 +269,7 @@ export default function StaffManagement() {
   }
 
   return (
-    <div className="portal-content staff-management-page">
+    <div className="portal-content staff-management-page sqms-ops-page sqms-admin-page">
       {/* 1. Header & Actions */}
       <div className="portal-content-header flex justify-between items-start flex-wrap gap-4 mb-6">
         <div>
@@ -279,22 +279,15 @@ export default function StaffManagement() {
             </Link>
             <span>/</span>
             <Link to={`/admin/canteens/${targetCanteenId}/overview`} className="hover:text-primary">
-              {selectedCanteen?.name || `Canteen #${targetCanteenId}`}
+              {selectedCanteen?.name || `Canteen ${targetCanteenId}`}
             </Link>
-            <span>/</span>
-            <span className="text-foreground font-semibold">Staff Roster</span>
           </div>
 
           <div className="flex items-center gap-2 mb-1">
-            <h2 className="portal-content-title text-2xl font-bold">Staff Management</h2>
-            {selectedCanteen && (
-              <span className="badge badge-subtle text-xs">
-                {selectedCanteen.name} ({selectedCanteen.code})
-              </span>
-            )}
+            <h2 className="portal-content-title text-2xl font-bold">Staff</h2>
           </div>
           <p className="portal-content-subtitle text-sm text-muted">
-            Provision operational staff, configure counter-specific or canteen-wide roles, and manage active permissions.
+            Manage staff roles and counter access.
           </p>
         </div>
 
@@ -303,9 +296,9 @@ export default function StaffManagement() {
             onClick={() => loadRosterData(false)}
             disabled={isRefreshing || isLoading}
             className="btn btn-outline btn-sm flex items-center gap-1"
-            title="Refresh staff assignments and metrics"
+            title="Refresh staff list"
           >
-            <span className={isRefreshing ? 'animate-spin' : ''}>🔄</span>
+            <AppIcon name="refresh" size={15} className={isRefreshing ? 'animate-spin' : ''} />
             {isRefreshing ? 'Refreshing...' : 'Refresh'}
           </button>
 
@@ -314,7 +307,7 @@ export default function StaffManagement() {
             className="btn btn-primary btn-sm flex items-center gap-1 shadow-sm"
             title="Assign an eligible staff member to this canteen"
           >
-            <span>➕👤</span>
+            <AppIcon name="plus" size={16} />
             <span>Assign Staff</span>
           </button>
         </div>
@@ -340,20 +333,20 @@ export default function StaffManagement() {
           <div className="error-title">Roster Error</div>
           <div className="error-message text-sm mb-3">{error}</div>
           <button onClick={() => loadRosterData(true)} className="btn btn-outline btn-xs">
-            Retry Connection
+            Retry
           </button>
         </div>
       )}
 
       {/* 2. Summary Metric Cards (Task 8) */}
-      <div className="portal-cards-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="portal-cards-grid staff-summary-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         {/* Card 1: Total & Unique Staff */}
         <div className="portal-card-box metric-card p-4">
           <div className="card-box-header flex justify-between items-center mb-1">
             <span className="text-xs font-semibold text-muted uppercase tracking-wider">
-              Assigned Personnel
+              Assigned Staff
             </span>
-            <span className="metric-icon">👥</span>
+            <span className="metric-icon"><AppIcon name="staff" /></span>
           </div>
           <div className="metric-value text-3xl font-extrabold mb-1">
             {isLoading ? '...' : summaryMetrics.uniqueActiveStaffCount}
@@ -369,12 +362,12 @@ export default function StaffManagement() {
             <span className="text-xs font-semibold text-muted uppercase tracking-wider">
               Kitchen Operators
             </span>
-            <span className="metric-icon text-primary">🍳</span>
+            <span className="metric-icon text-primary"><AppIcon name="counter" /></span>
           </div>
           <div className="metric-value text-3xl font-extrabold text-primary mb-1">
             {isLoading ? '...' : summaryMetrics.operatorCount}
           </div>
-          <div className="metric-subtext text-xs text-muted">Order preparation & token advance</div>
+          <div className="metric-subtext text-xs text-muted">Kitchen and queue</div>
         </div>
 
         {/* Card 3: Cashiers */}
@@ -383,12 +376,12 @@ export default function StaffManagement() {
             <span className="text-xs font-semibold text-muted uppercase tracking-wider">
               Cashiers
             </span>
-            <span className="metric-icon text-secondary">💵</span>
+            <span className="metric-icon text-secondary"><AppIcon name="staff" /></span>
           </div>
           <div className="metric-value text-3xl font-extrabold text-secondary mb-1">
             {isLoading ? '...' : summaryMetrics.cashierCount}
           </div>
-          <div className="metric-subtext text-xs text-muted">Read-only queue & order inquiries</div>
+          <div className="metric-subtext text-xs text-muted">Order lookup (read-only)</div>
         </div>
 
         {/* Card 4: Managers */}
@@ -397,7 +390,7 @@ export default function StaffManagement() {
             <span className="text-xs font-semibold text-muted uppercase tracking-wider">
               Managers
             </span>
-            <span className="metric-icon text-warning">⭐</span>
+            <span className="metric-icon text-warning"><AppIcon name="overview" /></span>
           </div>
           <div className="metric-value text-3xl font-extrabold text-warning mb-1">
             {isLoading ? '...' : summaryMetrics.managerCount}
@@ -409,93 +402,64 @@ export default function StaffManagement() {
       </div>
 
       {/* 3. Search and Filters Toolbar */}
-      <div className="portal-card-box p-4 mb-6 flex flex-wrap gap-4 items-center justify-between">
-        {/* Search Input */}
-        <div className="flex items-center gap-3 flex-1 min-w-[260px]">
-          <div className="relative w-full max-w-md">
-            <input
-              type="text"
-              className="form-input w-full pl-9 text-sm"
-              placeholder="Search by staff name, email, or user ID..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            <span className="absolute left-3 top-2.5 text-muted text-sm">🔍</span>
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-2.5 text-xs text-muted hover:text-foreground"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+      <div className="portal-card-box staff-filter-toolbar mb-6" aria-label="Staff filters">
+        <div className="staff-search-input-wrap">
+          <AppIcon name="search" size={16} className="staff-search-icon" />
+          <input
+            type="search"
+            className="form-input staff-search-input"
+            aria-label="Search staff"
+            placeholder="Search staff..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button type="button" onClick={() => setSearchQuery('')} className="staff-search-clear" aria-label="Clear staff search">
+              <AppIcon name="close" size={14} />
+            </button>
+          )}
         </div>
 
-        {/* Filter Dropdowns / Pills */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Role Filter */}
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="font-semibold text-muted">Role:</span>
-            <select
-              className="form-select text-xs py-1 px-2.5 rounded-lg"
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-            >
-              <option value="ALL">All Roles ({assignments.length})</option>
-              <option value="OPERATOR">Operators ({summaryMetrics.operatorCount})</option>
-              <option value="CASHIER">Cashiers ({summaryMetrics.cashierCount})</option>
-              <option value="MANAGER">Managers ({summaryMetrics.managerCount})</option>
-            </select>
-          </div>
+        <label className="staff-filter-control">
+          <span>Role</span>
+          <select
+            className="form-select"
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+          >
+            <option value="ALL">All roles ({assignments.length})</option>
+            <option value="OPERATOR">Operators ({summaryMetrics.operatorCount})</option>
+            <option value="CASHIER">Cashiers ({summaryMetrics.cashierCount})</option>
+            <option value="MANAGER">Managers ({summaryMetrics.managerCount})</option>
+          </select>
+        </label>
 
-          {/* Scope Filter */}
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="font-semibold text-muted">Scope:</span>
-            <select
-              className="form-select text-xs py-1 px-2.5 rounded-lg"
-              value={scopeFilter}
-              onChange={(e) => setScopeFilter(e.target.value)}
-            >
-              <option value="ALL">All Scopes</option>
-              <option value="CANTEEN_WIDE">Canteen-wide Only</option>
-              {counters.map((ctr) => (
+        <label className="staff-filter-control">
+          <span>Scope</span>
+          <select
+            className="form-select"
+            value={scopeFilter}
+            onChange={(e) => setScopeFilter(e.target.value)}
+          >
+            <option value="ALL">All scopes</option>
+            <option value="CANTEEN_WIDE">Entire canteen</option>
+            {counters.map((ctr) => {
+              const counterName = counterDisplayName(ctr);
+              return (
                 <option key={ctr.id} value={ctr.id}>
-                  Counter #{ctr.counter_number}: {ctr.name}
+                  Counter {ctr.counter_number}{counterName ? ` — ${counterName}` : ''}
                 </option>
-              ))}
-            </select>
-          </div>
+              );
+            })}
+          </select>
+        </label>
 
-          {/* Status Filter */}
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="font-semibold text-muted">Status:</span>
-            <div className="flex border rounded-lg p-0.5 bg-background text-xs">
-              <button
-                onClick={() => setStatusFilter('ALL')}
-                className={`px-2.5 py-1 rounded font-medium transition ${
-                  statusFilter === 'ALL' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-foreground'
-                }`}
-              >
-                All
-              </button>
-              <button
-                onClick={() => setStatusFilter('ACTIVE')}
-                className={`px-2.5 py-1 rounded font-medium transition ${
-                  statusFilter === 'ACTIVE' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-foreground'
-                }`}
-              >
-                Active
-              </button>
-              <button
-                onClick={() => setStatusFilter('INACTIVE')}
-                className={`px-2.5 py-1 rounded font-medium transition ${
-                  statusFilter === 'INACTIVE' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-foreground'
-                }`}
-              >
-                Deactivated
-              </button>
-            </div>
+        <div className="staff-status-control">
+          <span>Status</span>
+          <div className="staff-status-segmented" role="group" aria-label="Filter staff by status">
+            <button type="button" onClick={() => setStatusFilter('ALL')} aria-pressed={statusFilter === 'ALL'}>All</button>
+            <button type="button" onClick={() => setStatusFilter('ACTIVE')} aria-pressed={statusFilter === 'ACTIVE'}>Active</button>
+            <button type="button" onClick={() => setStatusFilter('INACTIVE')} aria-pressed={statusFilter === 'INACTIVE'}>Deactivated</button>
           </div>
         </div>
       </div>
@@ -504,11 +468,11 @@ export default function StaffManagement() {
       {isLoading ? (
         <div className="portal-card-box p-12 text-center">
           <div className="loading-spinner mb-3"></div>
-          <p className="text-muted text-sm">Loading staff assignments and verifying permissions...</p>
+          <p className="text-muted text-sm">Loading staff...</p>
         </div>
       ) : filteredAssignments.length === 0 ? (
         <div className="portal-card-box p-12 text-center">
-          <span className="text-4xl mb-3 block">👥</span>
+          <AppIcon name="staff" size={34} className="block mb-3 text-muted" />
           {assignments.length === 0 ? (
             <>
               <h3 className="text-lg font-bold mb-1">No Staff Assigned Yet</h3>
@@ -525,7 +489,7 @@ export default function StaffManagement() {
             </>
           ) : (
             <>
-              <h3 className="text-lg font-bold mb-1">No Matching Staff Assignments</h3>
+              <h3 className="text-lg font-bold mb-1">No staff found</h3>
               <p className="text-sm text-muted mb-4">
                 No assignments match the current search query or filter selection.
               </p>
@@ -568,11 +532,11 @@ export default function StaffManagement() {
                   if (assignment.counter_id !== null && assignment.counter_id !== undefined) {
                     const resolvedCounter = counterMap.get(assignment.counter_id);
                     if (resolvedCounter) {
-                      scopeLabel = `Counter #${resolvedCounter.counter_number}: ${resolvedCounter.name}`;
+                      scopeLabel = `Counter ${resolvedCounter.counter_number}: ${resolvedCounter.name}`;
                     } else if (assignment.counter_name) {
-                      scopeLabel = `Counter #${assignment.counter_number ?? assignment.counter_id}: ${assignment.counter_name}`;
+                      scopeLabel = `Counter ${assignment.counter_number ?? assignment.counter_id}: ${assignment.counter_name}`;
                     } else {
-                      scopeLabel = `Counter #${assignment.counter_id}`;
+                      scopeLabel = `Counter ${assignment.counter_id}`;
                     }
                   }
 
@@ -585,11 +549,23 @@ export default function StaffManagement() {
                     >
                       {/* Staff Member Identity */}
                       <td className="py-3 px-4">
-                        <div className="font-bold text-foreground">
-                          {assignment.user_full_name || `User #${assignment.user_id}`}
-                        </div>
-                        <div className="text-xs text-muted">
-                          {assignment.user_email || 'Email not loaded'}
+                        <div className="staff-identity-cell">
+                          <span className="staff-avatar" aria-hidden="true">
+                            {assignment.user_full_name
+                              ?.trim()
+                              .split(/\s+/)
+                              .slice(0, 2)
+                              .map((part) => part.charAt(0).toUpperCase())
+                              .join('') || 'U'}
+                          </span>
+                          <span>
+                            <span className="font-bold text-foreground staff-name">
+                              {assignment.user_full_name || `User ${assignment.user_id}`}
+                            </span>
+                            <span className="text-xs text-muted staff-email">
+                              {assignment.user_email || 'Email not loaded'}
+                            </span>
+                          </span>
                         </div>
                       </td>
 
@@ -604,7 +580,7 @@ export default function StaffManagement() {
                               : 'badge-secondary'
                           }`}
                         >
-                          {assignment.staff_role === 'MANAGER' && '⭐ '}
+                          {assignment.staff_role === 'MANAGER' && '  '}
                           {assignment.staff_role}
                         </span>
                       </td>
@@ -613,12 +589,12 @@ export default function StaffManagement() {
                       <td className="py-3 px-4 text-xs font-medium">
                         {assignment.counter_id === null || assignment.counter_id === undefined ? (
                           <span className="flex items-center gap-1.5 text-primary">
-                            <span>🏢</span>
+                            <AppIcon name="building" size={14} />
                             <span>{scopeLabel}</span>
                           </span>
                         ) : (
                           <span className="flex items-center gap-1.5 text-foreground">
-                            <span>🔢</span>
+                            <AppIcon name="counter" size={14} />
                             <span>{scopeLabel}</span>
                           </span>
                         )}
@@ -633,29 +609,25 @@ export default function StaffManagement() {
 
                       {/* Assignment ID */}
                       <td className="py-3 px-4 text-xs font-mono text-muted">
-                        #{assignment.id}
+                        {assignment.id}
                       </td>
 
                       {/* Action Controls */}
                       <td className="py-3 px-4 text-right">
-                        {canEditThis ? (
-                          <button
-                            onClick={() => setEditingAssignment(assignment)}
-                            className="btn btn-outline btn-xs flex items-center gap-1 ml-auto"
-                            title="Edit staff role, counter scope, or active status"
-                          >
-                            <span>✏️</span>
-                            <span>Edit</span>
-                          </button>
-                        ) : (
-                          <button
-                            disabled
-                            className="btn btn-outline btn-xs opacity-50 cursor-not-allowed ml-auto"
-                            title="Protected Manager Assignment (Super Admin access required)"
-                          >
-                            <span>🔒 Manager</span>
-                          </button>
-                        )}
+                        <div className="staff-row-actions">
+                          {canEditThis ? (
+                            <button
+                              onClick={() => setEditingAssignment(assignment)}
+                              className="btn btn-outline btn-xs flex items-center gap-1"
+                              title="Edit staff assignment"
+                            >
+                              <AppIcon name="edit" size={14} />
+                              <span>Edit</span>
+                            </button>
+                          ) : (
+                            <span className="badge badge-warning staff-action-indicator" title="Only a Super Admin can edit this assignment">Manager</span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

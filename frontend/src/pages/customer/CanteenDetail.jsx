@@ -15,6 +15,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { canteenService } from '../../services/canteenService.js';
+import counterDisplayName from '../../utils/counterDisplayName.js';
 
 export default function CanteenDetail() {
   const { canteenId } = useParams();
@@ -43,7 +44,7 @@ export default function CanteenDetail() {
       if (err.name === 'AbortError') return;
       if (err.status === 404) {
         setIsNotFound(true);
-        setErrorMessage('This canteen was not found or is currently inactive.');
+        setErrorMessage('This canteen is unavailable.');
       } else {
         setErrorMessage(err.message || 'Failed to load canteen and counter details.');
       }
@@ -69,7 +70,7 @@ export default function CanteenDetail() {
   };
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-customer-page sqms-canteen-detail-page">
       {/* Top Navigation & Breadcrumb */}
       <div className="discovery-toolbar">
         <Link to="/customer" className="btn btn-subtle btn-sm">
@@ -88,14 +89,14 @@ export default function CanteenDetail() {
       {isLoading && (
         <div className="state-container">
           <div className="loading-spinner"></div>
-          <p className="state-desc">Loading canteen details and active counter sessions...</p>
+          <p className="state-desc">Loading canteen...</p>
         </div>
       )}
 
       {/* 404 Not Found State */}
       {!isLoading && isNotFound && (
         <div className="state-container">
-          <span className="state-icon">🔍</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Canteen Not Found</h4>
           <p className="state-desc">
             The requested canteen does not exist or has been deactivated by administration.
@@ -109,7 +110,7 @@ export default function CanteenDetail() {
       {/* Generic Error State with Retry */}
       {!isLoading && !isNotFound && errorMessage && (
         <div className="state-container">
-          <span className="state-icon">⚠️</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Unable to Load Canteen</h4>
           <p className="state-desc">{errorMessage}</p>
           <button
@@ -133,10 +134,10 @@ export default function CanteenDetail() {
                 </div>
                 <div className="canteen-banner-chips">
                   <span className="canteen-meta-item">
-                    📍 {canteen.location || 'Campus Location'}
+                      {canteen.location || 'Campus Location'}
                   </span>
                   <span className="canteen-meta-item">
-                    🕒 {formatHours(canteen.opening_time, canteen.closing_time)}
+                      {formatHours(canteen.opening_time, canteen.closing_time)}
                   </span>
                   <span className="status-pill healthy">Active Canteen</span>
                 </div>
@@ -160,11 +161,8 @@ export default function CanteenDetail() {
           {/* Empty Counters State */}
           {counters.length === 0 ? (
             <div className="state-container">
-              <span className="state-icon">🛎️</span>
-              <h4 className="state-title">No Counters Configured</h4>
-              <p className="state-desc">
-                There are currently no counters registered for this canteen.
-              </p>
+              <span className="state-icon"> </span>
+              <h4 className="state-title">No counters yet</h4>
             </div>
           ) : (
             <div className="counter-grid">
@@ -172,6 +170,7 @@ export default function CanteenDetail() {
                 const session = counter.activeSession;
                 const queue = counter.queueStatus;
                 const isAccepting = counter.isAcceptingOrders;
+                const counterName = counterDisplayName(counter);
 
                 return (
                   <div
@@ -181,7 +180,7 @@ export default function CanteenDetail() {
                     <div>
                       <div className="counter-header-row">
                         <span className="counter-number-badge">
-                          Counter #{counter.counter_number}
+                          Counter {counter.counter_number}
                         </span>
 
                         <span
@@ -193,17 +192,17 @@ export default function CanteenDetail() {
                         </span>
                       </div>
 
-                      <h4 className="counter-name">{counter.name}</h4>
+                      <h4 className="counter-name">{counterName || counter.name}</h4>
 
                       {/* Active Session & Queue Information */}
                       {session ? (
                         <div className="session-info-panel">
                           <div className="session-name-row">
-                            <span className="session-label">Active Session:</span>
+                            <span className="session-label">Session</span>
                             <span
                               className={`session-status-pill ${session.status.toLowerCase()}`}
                             >
-                              {session.status}
+                              {session.status === 'ACTIVE' ? 'Active' : session.status.toLowerCase()}
                             </span>
                           </div>
                           <div className="session-name-val" style={{ marginBottom: '0.75rem' }}>
@@ -216,7 +215,7 @@ export default function CanteenDetail() {
                               <div className="queue-metric-box">
                                 <span className="queue-metric-val">
                                   {queue.current_serving_token > 0
-                                    ? `#${queue.current_serving_token}`
+                                    ? `${queue.current_serving_token}`
                                     : '—'}
                                 </span>
                                 <span className="queue-metric-lbl">Serving</span>
@@ -225,12 +224,12 @@ export default function CanteenDetail() {
                                 <span className="queue-metric-val">
                                   {queue.waiting_count}
                                 </span>
-                                <span className="queue-metric-lbl">In Queue</span>
+                                <span className="queue-metric-lbl">Waiting</span>
                               </div>
                               <div className="queue-metric-box">
                                 <span className="queue-metric-val">
                                   {queue.last_token_number > 0
-                                    ? `#${queue.last_token_number}`
+                                    ? `${queue.last_token_number}`
                                     : '—'}
                                 </span>
                                 <span className="queue-metric-lbl">Last Token</span>
@@ -238,31 +237,26 @@ export default function CanteenDetail() {
                             </div>
                           ) : (
                             <div className="text-xs text-muted" style={{ textAlign: 'center' }}>
-                              Queue metrics currently unavailable
+                              Queue details unavailable
                             </div>
                           )}
                         </div>
                       ) : (
                         <div className="no-session-banner">
-                          <p>No active service session</p>
-                          <span className="text-xs text-muted">
-                            {counter.is_active
-                              ? 'Counter is waiting for an active operational session'
-                              : 'Counter is currently disabled'}
-                          </span>
+                          <p>No active session</p>
                         </div>
                       )}
                     </div>
 
                     <div className="canteen-card-footer" style={{ marginTop: '1rem' }}>
                       <span className="text-xs text-muted">
-                        Status: {counter.is_active ? 'Active Counter' : 'Inactive Counter'}
+                        {counter.is_active ? 'Counter active' : 'Counter inactive'}
                       </span>
                       <Link
                         to={`/customer/canteens/${canteenId}/counters/${counter.id}/menu`}
                         className="btn btn-primary btn-sm"
                       >
-                        Browse Menu &rarr;
+                        Browse Menu
                       </Link>
                     </div>
                   </div>

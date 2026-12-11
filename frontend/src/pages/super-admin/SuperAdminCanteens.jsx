@@ -123,11 +123,11 @@ export default function SuperAdminCanteens() {
   };
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-ops-page sqms-super-admin-page">
       <div className="portal-content-header flex justify-between items-start flex-wrap gap-4">
         <div>
           <h2 className="portal-content-title">Canteen Management</h2>
-          <p className="portal-content-subtitle">Create and maintain canteens while preserving their operational history.</p>
+          <p className="portal-content-subtitle">Manage canteens and their settings.</p>
         </div>
         <button type="button" className="btn btn-primary btn-sm" onClick={() => { resetEditor(); setNotice(''); setError(''); }}>
           Create canteen
@@ -139,7 +139,7 @@ export default function SuperAdminCanteens() {
 
       <section className="portal-card-box p-5 mb-5" aria-labelledby="canteen-form-title">
         <h3 id="canteen-form-title" className="card-box-title mb-4">{editing ? `Edit ${editing.name}` : 'Create a canteen'}</h3>
-        <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <form onSubmit={submit} className="canteen-editor-grid grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="flex flex-col gap-1">
             <span>Name</span>
             <input required maxLength={150} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
@@ -170,7 +170,7 @@ export default function SuperAdminCanteens() {
       <section className="portal-card-box p-5" aria-labelledby="canteen-list-title">
         <div className="flex flex-wrap justify-between items-end gap-4 mb-4">
           <h3 id="canteen-list-title" className="card-box-title">All canteens</h3>
-          <form onSubmit={applySearch} className="flex flex-wrap gap-2 items-end">
+          <form onSubmit={applySearch} className="canteen-list-toolbar flex flex-wrap gap-2 items-end">
             <label className="flex flex-col gap-1">
               <span className="text-xs text-muted">Search name, code or location</span>
               <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={100} />
@@ -201,7 +201,8 @@ export default function SuperAdminCanteens() {
                     <td>{canteen.location || '—'}</td>
                     <td>{canteen.is_active ? 'Active' : 'Inactive'}</td>
                     <td>{timeField(canteen.opening_time) || '—'} – {timeField(canteen.closing_time) || '—'}</td>
-                    <td className="flex flex-wrap gap-2 py-3">
+                    <td className="canteen-action-cell">
+                      <div className="canteen-action-group">
                       <button type="button" className="btn btn-subtle btn-sm" onClick={() => startEdit(canteen)}>Edit</button>
                       <Link className="btn btn-subtle btn-sm" to={`/super-admin/canteens/${canteen.id}/administrators`}>Administrators</Link>
                       {canteen.is_active && deactivateId === canteen.id ? (
@@ -213,11 +214,12 @@ export default function SuperAdminCanteens() {
                       ) : (
                         <button
                           type="button"
-                          className="btn btn-outline btn-sm"
+                          className={`btn btn-sm ${canteen.is_active ? 'btn-danger' : 'btn-outline'}`}
                           onClick={() => canteen.is_active ? setDeactivateId(canteen.id) : toggleActive(canteen)}
                           disabled={saving}
                         >{canteen.is_active ? 'Deactivate' : 'Activate'}</button>
                       )}
+                      </div>
                     </td>
                   </tr>
                 ))}

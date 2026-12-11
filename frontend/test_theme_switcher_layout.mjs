@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const switcher = read('./src/components/ThemeSwitcher.jsx');
+const icons = read('./src/components/AppIcon.jsx');
+const layout = read('./src/layouts/PublicLayout.jsx');
+const dashboard = read('./src/components/DashboardShell.jsx');
+const tokens = read('./src/design-system.css');
+const landing = read('./src/public-auth-experience.css');
+
+assert.match(switcher, /const nextTheme = isDark \? 'light' : 'dark'/);
+assert.match(switcher, /aria-pressed=\{isDark\}/);
+assert.match(switcher, /aria-label=\{`\$\{isDark \? 'Dark' : 'Light'\} theme\. Switch to \$\{nextTheme\} theme`\}/);
+assert.doesNotMatch(switcher, /system|monitor/);
+assert.match(switcher, /useTheme\(\)/);
+assert.match(icons, /sun:/);
+assert.match(icons, /moon:/);
+assert.match(icons, /eyeOff:/);
+assert.doesNotMatch(icons, /monitor:/);
+const themeContext = read('./src/context/ThemeContext.jsx');
+const indexHtml = read('./index.html');
+assert.match(themeContext, /\['light', 'dark'\]\.includes\(value\) \? value : 'light'/);
+assert.doesNotMatch(themeContext, /matchMedia|system/);
+assert.match(indexHtml, /preference === 'dark' \? 'dark' : 'light'/);
+assert.doesNotMatch(indexHtml, /prefers-color-scheme|system/);
+assert.match(layout, /!isLandingPage && <header className="sqms-public-header">/);
+assert.match(layout, /!isAuthPage && <nav className="sqms-public-nav"/);
+assert.match(layout, /<ThemeSwitcher \/>/);
+assert.match(layout, /!isAuthPage && <footer className="sqms-public-footer">/);
+assert.doesNotMatch(layout, /sqms-landing-theme/);
+assert.match(dashboard, /<ThemeSwitcher \/>/);
+assert.match(tokens, /\.sqms-theme-control\s*\{[^}]*border: 1px solid var\(--sqms-border\)/s);
+assert.match(tokens, /\.sqms-theme-control:focus-visible/);
+assert.match(landing, /\.sqms-landing-app \.sqms-home-theme-toggle/);
+assert.match(landing, /\.sqms-landing-app \.sqms-hero-stage\s*\{[\s\S]*?radial-gradient/);
+assert.match(landing, /\.sqms-landing-app \.sqms-public-footer\s*\{[^}]*width: 100%/s);
+assert.match(landing, /\.sqms-auth-page \.auth-card\s*\{[^}]*background: var\(--sqms-surface\)/s);
+assert.match(landing, /html\[data-theme="dark"\] \.sqms-landing-app \.sqms-hero-stage/);
+assert.match(landing, /html\[data-theme="dark"\] \.sqms-auth-page/);
+assert.match(landing, /@media \(max-width: 520px\)/);
+assert.match(landing, /\.sqms-auth-decoration::before/);
+
+console.log('Shared theme control, landing and auth layout contract passed');

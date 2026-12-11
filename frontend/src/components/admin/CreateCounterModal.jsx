@@ -10,6 +10,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { canteenService } from '../../services/canteenService.js';
 
@@ -43,17 +45,6 @@ export default function CreateCounterModal({ isOpen, onClose, canteenId, onSucce
       }, 50);
     }
   }, [isOpen]);
-
-  // Close on Escape key press
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -112,7 +103,7 @@ export default function CreateCounterModal({ isOpen, onClose, canteenId, onSucce
       console.error('[CreateCounterModal] Creation failed:', err);
       if (err.status === 409) {
         setSubmitError(
-          `A counter with sequence number #${formData.counter_number} already exists in this canteen. Counter numbers must be unique per canteen.`
+          `A counter with sequence number ${formData.counter_number} already exists in this canteen. Counter numbers must be unique per canteen.`
         );
       } else if (err.status === 403) {
         setSubmitError(
@@ -135,21 +126,10 @@ export default function CreateCounterModal({ isOpen, onClose, canteenId, onSucce
   };
 
   return (
-    <div
-      className="modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) {
-          onClose();
-        }
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-counter-title"
-    >
-      <div className="modal-card bg-surface border rounded-xl max-w-md w-full p-6 shadow-2xl">
+    <ModalShell size="standard" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="create-counter-title">
         <div className="modal-header flex items-center justify-between pb-3 border-b mb-4">
           <div className="flex items-center gap-2">
-            <span className="text-xl">➕</span>
+            <AppIcon name="counter" size={20} />
             <h3 id="create-counter-title" className="text-lg font-bold">
               Add New Counter
             </h3>
@@ -172,7 +152,7 @@ export default function CreateCounterModal({ isOpen, onClose, canteenId, onSucce
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="modal-body space-y-4">
           <div className="form-group">
             <label className="form-label text-sm font-semibold block mb-1" htmlFor="counter-name">
               Counter Display Name <span className="text-danger">*</span>
@@ -183,7 +163,7 @@ export default function CreateCounterModal({ isOpen, onClose, canteenId, onSucce
               name="name"
               type="text"
               className={`form-input w-full ${formErrors.name ? 'input-error' : ''}`}
-              placeholder="e.g. Counter 1 - Hot Meals & Grills"
+              placeholder="e.g. Hot Meals & Grills"
               value={formData.name}
               onChange={handleChange}
               maxLength={100}
@@ -196,7 +176,7 @@ export default function CreateCounterModal({ isOpen, onClose, canteenId, onSucce
               </span>
             )}
             <span className="text-xs text-muted block mt-1">
-              Descriptive label shown to customers and kitchen operators (max 100 characters).
+              Customers and staff will see this name.
             </span>
           </div>
 
@@ -262,7 +242,7 @@ export default function CreateCounterModal({ isOpen, onClose, canteenId, onSucce
             >
               {isSubmitting ? (
                 <>
-                  <span className="animate-spin text-xs">⏳</span> Creating Counter...
+                  <span className="sqms-inline-spinner" aria-hidden="true" /> Creating Counter...
                 </>
               ) : (
                 'Create Counter'
@@ -270,7 +250,6 @@ export default function CreateCounterModal({ isOpen, onClose, canteenId, onSucce
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

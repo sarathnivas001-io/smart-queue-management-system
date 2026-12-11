@@ -687,7 +687,7 @@ async def run_full_workflow():
         token=token_cust_a,
         headers={"Idempotency-Key": idemp_key_4},
     )
-    assert_test(code in (400, 404, 409), f"New order into closed session is rejected (HTTP {code})")
+    assert_test(code == 409, f"New order into existing closed session returns HTTP 409 (got {code})")
 
     # 7. Administrator starts another session on Counter 1A
     code, sess_1a_sub = api_request(

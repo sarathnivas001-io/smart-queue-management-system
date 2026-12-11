@@ -20,7 +20,7 @@ from app.models.audit import AuditLog
 from app.models.enums import UserRole
 from app.models.user import User
 from app.routers.super_admin import require_recent_super_admin
-from app.schemas.super_admin_governance import GlobalUserSummary, UserRoleUpdate
+from app.schemas.super_admin_governance import GlobalUserCreate, GlobalUserSummary, UserRoleUpdate
 from app.services import super_admin_governance as governance
 
 
@@ -59,6 +59,11 @@ class FakeDatabase:
 
     async def refresh(self, _entity):
         return None
+
+    async def flush(self):
+        for item in self.added:
+            if isinstance(item, User) and item.id is None:
+                item.id = 99
 
 
 def make_user(user_id, role):
@@ -135,6 +140,44 @@ async def run_checks():
     summary_fields = set(GlobalUserSummary.model_fields)
     assert not {"hashed_password", "phone_number", "token"}.intersection(summary_fields)
     print("[PASS] role mutation rejects extra fields and response schema excludes sensitive fields")
+
+    create_payload = GlobalUserCreate(
+        email="  New.Admin@Example.com ", password="secure-test-password", full_name="  New Admin  ",
+        role=UserRole.CANTEEN_ADMIN,
+    )
+    assert create_payload.email == "new.admin@example.com" and create_payload.full_name == "New Admin"
+    create_db = FakeDatabase([Result(), Result(entity=actor), Result(scalar=None)])
+    original_hash = governance.get_password_hash
+    async def fake_hash(_password):
+        return "[hashed-test-password]"
+    governance.get_password_hash = fake_hash
+    try:
+        created = await governance.create_global_user(create_db, actor, create_payload)
+    finally:
+        governance.get_password_hash = original_hash
+    create_audit = next(item for item in create_db.added if isinstance(item, AuditLog))
+    assert created.id == 99 and created.role == UserRole.CANTEEN_ADMIN and created.is_active
+    assert created.hashed_password == "[hashed-test-password]"
+    assert create_db.commits == 1 and create_audit.details == {"role": "CANTEEN_ADMIN"}
+    assert "secure-test-password" not in str(create_audit.details)
+    print("[PASS] Super Admin account creation hashes the password and atomically audits the selected role")
+
+    duplicate_db = FakeDatabase([Result(), Result(entity=actor), Result(entity=12)])
+    try:
+        await governance.create_global_user(duplicate_db, actor, create_payload)
+    except governance.GlobalUserEmailExistsError:
+        assert duplicate_db.commits == 0
+    else:
+        raise AssertionError("duplicate email should be rejected")
+    print("[PASS] Super Admin account creation rejects duplicate email")
+
+    try:
+        GlobalUserCreate.model_validate({"email": "new@example.com", "password": "password123", "full_name": "New", "role": "STAFF", "is_active": False})
+    except Exception:
+        pass
+    else:
+        raise AssertionError("account creation must reject extra privilege/status fields")
+    print("[PASS] account creation schema rejects extra mass-assignment fields")
 
     class ConnectionManager:
         def __init__(self):

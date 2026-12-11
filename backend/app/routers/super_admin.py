@@ -27,6 +27,7 @@ from app.schemas.super_admin_governance import (
     CanteenAdminAssignmentCreate,
     CanteenAdminAssignmentResponse,
     CanteenAdminAssignmentUpdate,
+    GlobalUserCreate,
     GlobalUserSummary,
     UserRoleUpdate,
     UserStatusUpdate,
@@ -34,7 +35,9 @@ from app.schemas.super_admin_governance import (
 from app.schemas.staff import StaffAssignmentCreate, StaffAssignmentUpdate
 from app.services.super_admin_governance import (
     FinalActiveSuperAdminError,
+    GlobalUserEmailExistsError,
     GlobalUserNotFoundError,
+    create_global_user,
     change_user_role,
     change_user_status,
     list_canteen_admin_assignments,
@@ -64,6 +67,21 @@ _WINDOWS = {
     DashboardWindow.WEEK: timedelta(days=7),
     DashboardWindow.MONTH: timedelta(days=30),
 }
+
+
+@router.post("/users", response_model=GlobalUserSummary, status_code=status.HTTP_201_CREATED)
+async def create_global_user_account(
+    user_in: GlobalUserCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_recent_super_admin),
+) -> GlobalUserSummary:
+    try:
+        user = await create_global_user(db, current_user, user_in)
+    except GlobalUserEmailExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from None
+    return GlobalUserSummary.model_validate(user)
 
 
 async def _active_counts(db: AsyncSession, model) -> ResourceCounts:

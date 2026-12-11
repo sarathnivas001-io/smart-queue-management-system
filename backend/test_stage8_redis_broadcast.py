@@ -37,7 +37,7 @@ from decimal import Decimal
 import json
 import logging
 import socket
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import fakeredis.aioredis
 import redis.asyncio as aioredis
@@ -59,6 +59,7 @@ from app.models.order import Order
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 import app.models
+from test_support.safety import next_test_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +175,7 @@ class ASGIWebSocketClient:
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
             "headers": [(b"host", b"localhost")],
-            "client": ("127.0.0.1", 12345),
+            "client": (next_test_client_ip(), 12345),
             "server": ("testserver", 80),
         }
 
@@ -253,17 +254,22 @@ class ASGIWebSocketClient:
                 pass
 
 
-def is_live_redis_available(host: str = "127.0.0.1", port: int = 6379) -> bool:
-    """Checks if a local Redis server is accepting TCP connections."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(0.5)
+def is_live_redis_available(redis_url: str) -> bool:
+    """Check only the explicitly configured isolated loopback Redis endpoint."""
     try:
-        res = s.connect_ex((host, port))
-        return res == 0
+        parsed = urlsplit(redis_url)
+        host = parsed.hostname
+        port = parsed.port
+        if (
+            parsed.scheme not in {"redis", "rediss"}
+            or host not in {"127.0.0.1", "localhost", "::1"}
+            or port in (None, 6379)
+        ):
+            return False
+        with socket.create_connection((host, port), timeout=0.5):
+            return True
     except Exception:
         return False
-    finally:
-        s.close()
 
 
 # ==============================================================================
@@ -277,12 +283,12 @@ async def run_stage8_redis_broadcast_tests():
     print("=" * 70)
 
     # Detect live Redis infrastructure status
-    live_redis_online = is_live_redis_available("127.0.0.1", 6379)
+    live_redis_online = is_live_redis_available(settings.REDIS_URL)
     if live_redis_online:
-        print("[INFRASTRUCTURE STATUS] Live Redis detected on localhost:6379. Running integration tests against live Redis service.")
+        print("[INFRASTRUCTURE STATUS] Configured isolated Redis endpoint is available; running against that service.")
         shared_fake_server = None
     else:
-        print("[INFRASTRUCTURE STATUS] Live Redis daemon not detected on localhost:6379.")
+        print("[INFRASTRUCTURE STATUS] Configured isolated Redis endpoint is unavailable or unsafe to probe.")
         print("[INFRASTRUCTURE STATUS] Running distributed Pub/Sub integration tests against high-fidelity async Redis simulator (fakeredis).")
         print("[INFRASTRUCTURE STATUS] Dedicated connection failure and recovery tests will verify live Redis error handling.")
         shared_fake_server = fakeredis.FakeServer()
@@ -326,6 +332,8 @@ async def run_stage8_redis_broadcast_tests():
                 await session.close()
 
     fastapi_app.dependency_overrides[get_db] = override_get_db
+
+    ws_alice = ws_bob = ws_op_cnt1 = ws_op_cnt2 = ws_op_c2_cnt3 = ws_mgr = ws_super = None
 
     # Initialize the app's default redis_manager with our test client
     app_redis_client = create_test_redis_client()
@@ -878,6 +886,8 @@ async def run_stage8_redis_broadcast_tests():
 
         # Cleanup all test sockets
         for ws in [ws_alice, ws_bob, ws_op_cnt1, ws_op_cnt2, ws_op_c2_cnt3, ws_mgr, ws_super]:
+            if ws is None:
+                continue
             try:
                 await ws.close()
             except Exception:
@@ -889,6 +899,8 @@ async def run_stage8_redis_broadcast_tests():
 
     finally:
         for ws in [ws_alice, ws_bob, ws_op_cnt1, ws_op_cnt2, ws_op_c2_cnt3, ws_mgr, ws_super]:
+            if ws is None:
+                continue
             try:
                 await ws.close()
             except Exception:

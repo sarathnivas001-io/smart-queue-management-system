@@ -11,6 +11,14 @@
  */
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import ModalShell from '../ModalShell.jsx';
+import AppIcon from '../AppIcon.jsx';
+
+function displayCounterName(counter) {
+  if (!counter?.name) return '';
+  const prefix = new RegExp(`^Counter\\s*#?\\s*${counter.counter_number}\\s*[-–—:]?\\s*`, 'i');
+  return counter.name.replace(prefix, '') || counter.name;
+}
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useAdmin } from '../../context/AdminContext.jsx';
 import { sessionService } from '../../services/sessionService.js';
@@ -70,20 +78,6 @@ export default function StartSessionModal({
       }, 50);
     }
   }, [isOpen, canteenId, initialCounterId, eligibleCounters]);
-
-  // Keyboard accessibility: Escape to close
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -155,34 +149,28 @@ export default function StartSessionModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="start-session-modal-title"
-    >
-      <div className="relative w-full max-w-lg p-6 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800">
+    <ModalShell size="standard" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="start-session-modal-title">
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="modal-header flex items-center justify-between">
           <div>
             <h2
               id="start-session-modal-title"
               className="text-xl font-bold text-slate-900 dark:text-white"
             >
-              Start New Service Session
+              Start Session
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {selectedCanteen?.name || `Canteen #${canteenId}`}
+              {selectedCanteen?.name || `Canteen ${canteenId}`}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+            className="sqms-icon-button"
             aria-label="Close modal"
           >
-            ✕
+            <AppIcon name="close" size={16} />
           </button>
         </div>
 
@@ -197,14 +185,14 @@ export default function StartSessionModal({
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} className="modal-body">
           {/* Counter Selector */}
           <div>
             <label
               htmlFor="session-counter-select"
               className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
             >
-              Target Counter <span className="text-red-500">*</span>
+              Counter <span className="text-red-500">*</span>
             </label>
             {eligibleCounters.length === 0 ? (
               <div className="p-3 text-sm text-amber-700 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 rounded-lg border border-amber-200 dark:border-amber-900">
@@ -224,7 +212,7 @@ export default function StartSessionModal({
               >
                 {eligibleCounters.map((ctr) => (
                   <option key={ctr.id} value={ctr.id}>
-                    Counter #{ctr.counter_number} — {ctr.name}
+                    Counter {ctr.counter_number} — {displayCounterName(ctr)}
                   </option>
                 ))}
               </select>
@@ -240,7 +228,7 @@ export default function StartSessionModal({
               htmlFor="session-name-input"
               className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
             >
-              Session Name / Shift Label <span className="text-red-500">*</span>
+              Session Name <span className="text-red-500">*</span>
             </label>
             <input
               id="session-name-input"
@@ -248,7 +236,7 @@ export default function StartSessionModal({
               type="text"
               value={sessionName}
               onChange={(e) => setSessionName(e.target.value)}
-              placeholder="e.g., Lunch Rush, Afternoon Service, Dinner"
+              placeholder="e.g., Lunch, Evening or Dinner"
               maxLength={100}
               disabled={isSubmitting || eligibleCounters.length === 0}
               className={`w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border rounded-xl focus:ring-2 focus:ring-primary-500 focus:outline-none transition-colors ${
@@ -261,34 +249,30 @@ export default function StartSessionModal({
               <p className="mt-1 text-xs text-red-500">{errors.sessionName}</p>
             )}
             <p className="mt-1 text-xs text-slate-400">
-              Descriptive label identifying this operational window (1-100 characters).
+              Use 1–100 characters.
             </p>
           </div>
 
           {/* Initial Token Invariant Notice */}
           <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 space-y-1">
-            <p className="font-semibold text-slate-700 dark:text-slate-200">
-              ℹ Initial Token Sequence
-            </p>
-            <p>
-              New sessions start with token counter <span className="font-mono font-bold">0</span>. The first customer order will receive token <span className="font-mono font-bold">1</span>. Current serving token starts at <span className="font-mono font-bold">0</span>.
-            </p>
+            <p className="font-semibold text-slate-700 dark:text-slate-200">Token Sequence</p>
+            <p>New orders start at token 1. Serving starts at 0.</p>
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <div className="modal-actions flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+              className="btn btn-outline btn-sm"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting || eligibleCounters.length === 0}
-              className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:opacity-50 transition-colors flex items-center gap-2"
+              className="btn btn-primary btn-sm"
             >
               {isSubmitting ? (
                 <>
@@ -301,7 +285,6 @@ export default function StartSessionModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

@@ -11,6 +11,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { staffService } from '../../services/staffService.js';
 
@@ -56,17 +58,6 @@ export default function EditStaffAssignmentModal({
       onClose();
     }
   }, [canteenId, isOpen, onClose]);
-
-  // Escape key handler
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen || !assignment) return null;
 
@@ -114,7 +105,7 @@ export default function EditStaffAssignmentModal({
       if (err.status === 409) {
         setSubmitError(
           `A staff assignment with this scope configuration (${
-            selectedCounterId ? `Counter #${selectedCounterId}` : 'Canteen-wide'
+            selectedCounterId ? `Counter ${selectedCounterId}` : 'Canteen-wide'
           }) already exists for this user.`
         );
       } else if (err.status === 403) {
@@ -136,27 +127,16 @@ export default function EditStaffAssignmentModal({
   };
 
   return (
-    <div
-      className="modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) {
-          onClose();
-        }
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-staff-title"
-    >
-      <div className="modal-card bg-surface border rounded-xl max-w-lg w-full p-6 shadow-2xl">
+    <ModalShell size="standard" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="edit-staff-title">
         {/* Modal Header */}
         <div className="modal-header flex items-center justify-between pb-3 border-b mb-4">
           <div className="flex items-center gap-2">
-            <span className="text-xl">✏️👤</span>
+            <AppIcon name="edit" size={20} />
             <div>
               <h3 id="edit-staff-title" className="text-lg font-bold leading-tight">
                 Edit Staff Assignment
               </h3>
-              <span className="text-xs text-muted">Assignment ID: #{assignment.id}</span>
+              <span className="text-xs text-muted">Assignment ID: {assignment.id}</span>
             </div>
           </div>
           <button
@@ -173,7 +153,7 @@ export default function EditStaffAssignmentModal({
         {/* Manager Protection Banner */}
         {isLocked && (
           <div className="alert alert-warning text-xs mb-4 p-3 border border-warning/40 bg-warning/10 rounded-lg flex items-start gap-2">
-            <span className="text-base">🔒</span>
+            <AppIcon name="lock" size={16} />
             <div>
               <span className="font-bold block">Protected Manager Assignment</span>
               <span>
@@ -195,18 +175,18 @@ export default function EditStaffAssignmentModal({
         <div className="staff-identity-card p-3 bg-surface/70 border rounded-lg mb-4 text-xs">
           <div className="text-muted uppercase font-semibold text-[10px] mb-1">Assigned User Details</div>
           <div className="font-bold text-sm text-foreground">
-            {assignment.user_full_name || `User #${assignment.user_id}`}
+            {assignment.user_full_name || `User ${assignment.user_id}`}
           </div>
           <div className="text-muted">
-            {assignment.user_email || 'Email unavailable'} • User ID: #{assignment.user_id}
+            {assignment.user_email || 'Email unavailable'}
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="modal-body space-y-4">
           {/* Operational Role */}
           <div className="form-group">
             <label className="form-label text-sm font-semibold block mb-1" htmlFor="edit-role">
-              Operational Role <span className="text-danger">*</span>
+              Role <span className="text-danger">*</span>
             </label>
             <select
               id="edit-role"
@@ -216,12 +196,12 @@ export default function EditStaffAssignmentModal({
               disabled={isSubmitting || isLocked}
             >
               {isManagerAssignment ? (
-                <option value="MANAGER">MANAGER (Full Operational & Administrative Role)</option>
+                <option value="MANAGER">Manager</option>
               ) : (
                 <>
-                  <option value="OPERATOR">OPERATOR (Kitchen Preparation & Token Advancement)</option>
-                  <option value="CASHIER">CASHIER (Read-Only Queue & Order Inquiries)</option>
-                  {isSuperAdmin && <option value="MANAGER">MANAGER (Promote to Manager)</option>}
+                  <option value="OPERATOR">Operator</option>
+                  <option value="CASHIER">Cashier</option>
+                  {isSuperAdmin && <option value="MANAGER">Manager</option>}
                 </>
               )}
             </select>
@@ -239,10 +219,10 @@ export default function EditStaffAssignmentModal({
               onChange={(e) => setSelectedCounterId(e.target.value)}
               disabled={isSubmitting || isLocked}
             >
-              <option value="">Canteen-wide (All Counters)</option>
+              <option value="">Entire canteen</option>
               {counters.map((ctr) => (
                 <option key={ctr.id} value={ctr.id}>
-                  Counter #{ctr.counter_number}: {ctr.name} {!ctr.is_active ? '(Inactive)' : ''}
+                  Counter {ctr.counter_number}: {ctr.name} {!ctr.is_active ? '(Inactive)' : ''}
                 </option>
               ))}
             </select>
@@ -273,18 +253,16 @@ export default function EditStaffAssignmentModal({
           {showDeactivateConfirm && (
             <div className="alert alert-warning text-xs p-3 rounded-lg border border-warning/40 bg-warning/10 space-y-2 animate-fade-in">
               <div className="flex items-center gap-1 font-bold text-warning-dark">
-                <span>⚠️</span>
+                <AppIcon name="alert" size={17} />
                 <span>Confirm Assignment Deactivation</span>
               </div>
               <p>
-                Deactivating the assignment for <strong>{assignment.user_full_name || `User #${assignment.user_id}`}</strong> ({assignment.staff_role}) has the following verified effects:
+                Deactivating the assignment for <strong>{assignment.user_full_name || `User ${assignment.user_id}`}</strong> ({assignment.staff_role}) has the following verified effects:
               </p>
               <ul className="list-disc pl-4 space-y-1 text-muted">
-                <li>Immediate loss of REST queue and order processing permissions for this scope.</li>
-                <li><strong>No account deletion:</strong> The staff user account and credentials remain fully intact.</li>
-                <li><strong>Other assignments unaffected:</strong> If this user holds other active assignments, those remain valid.</li>
-                <li><strong>No order disruption:</strong> Pre-existing orders, completed tickets, and session histories are preserved.</li>
-                <li>The assignment can be reactivated by toggling this setting back on at any time.</li>
+                <li>The staff member will lose access to this assignment.</li>
+                <li>Their account, other assignments and order history are kept.</li>
+                <li>You can reactivate this assignment at any time.</li>
               </ul>
               <div className="flex justify-end gap-2 pt-2 border-t border-warning/20">
                 <button
@@ -327,7 +305,7 @@ export default function EditStaffAssignmentModal({
             >
               {isSubmitting ? (
                 <>
-                  <span className="animate-spin text-xs">⏳</span> Saving Changes...
+                  <span className="sqms-inline-spinner" aria-hidden="true" /> Saving Changes...
                 </>
               ) : (
                 'Save Changes'
@@ -335,7 +313,6 @@ export default function EditStaffAssignmentModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

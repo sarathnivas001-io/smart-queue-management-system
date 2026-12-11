@@ -20,6 +20,7 @@ import { canteenService } from '../../services/canteenService.js';
 import { fetchAllPages } from '../../services/paginationUtils.js';
 import CreateMenuItemModal from '../../components/admin/CreateMenuItemModal.jsx';
 import EditMenuItemModal from '../../components/admin/EditMenuItemModal.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
 
 export default function MenuManagement() {
   const { canteenId: routeCanteenId } = useParams();
@@ -265,21 +266,21 @@ export default function MenuManagement() {
   const activeCanteenId = routeCanteenId ? Number(routeCanteenId) : selectedCanteenId;
 
   return (
-    <div className="portal-content menu-management-page space-y-6">
+    <div className="portal-content menu-management-page space-y-6 sqms-ops-page sqms-admin-page">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-base-200">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-2xl">🍔</span>
+            <AppIcon name="food" size={22} className="text-primary" />
             <h1 className="text-2xl font-bold tracking-tight">Menu Item Management</h1>
           </div>
           <p className="text-sm text-muted mt-1">
             {selectedCanteen ? (
               <>
-                Managing food catalog, decimal prices, and availability for <strong>{selectedCanteen.name}</strong> ({selectedCanteen.code})
+                Manage menu items for <strong>{selectedCanteen.name}</strong>.
               </>
             ) : (
-              'Manage canteen food items, prices, preparation times, and real-time ordering availability.'
+              'Manage menu items, prices and availability.'
             )}
           </p>
         </div>
@@ -292,7 +293,7 @@ export default function MenuManagement() {
             disabled={isRefreshing || isLoading}
             title="Refresh menu items"
           >
-            🔄 Refresh
+              Refresh
           </button>
 
           {manageableCounters.length > 0 && (
@@ -302,7 +303,7 @@ export default function MenuManagement() {
               className="btn btn-primary btn-sm"
               disabled={isLoading}
             >
-              ➕ Add Menu Item
+                Add Menu Item
             </button>
           )}
         </div>
@@ -330,11 +331,11 @@ export default function MenuManagement() {
       {!isLoading && manageableCounters.length === 0 && counters.length > 0 && (
         <div className="alert alert-warning text-sm p-4 rounded-lg border border-warning/30 bg-warning/10">
           <div className="flex items-start gap-2">
-            <span className="text-lg">🔒</span>
+            <AppIcon name="lock" size={17} className="text-warning" />
             <div>
-              <span className="font-semibold block">Restricted Counter Management</span>
+              <span className="font-semibold block">View only</span>
               <p className="text-xs text-muted mt-0.5">
-                You do not have Manager privileges over any counters in this canteen. You can browse existing items in read-only mode, but cannot create or modify items.
+                A manager role is required to change menu items. You can still view them.
               </p>
             </div>
           </div>
@@ -342,24 +343,23 @@ export default function MenuManagement() {
       )}
 
       {/* Summary Metrics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="card bg-base-100 shadow-sm border border-base-200 p-4 rounded-xl">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 menu-summary-grid">
+        <div className="portal-card-box menu-summary-card">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total Food Items</div>
           <div className="text-2xl font-bold mt-1 text-primary">
             {isLoading ? '...' : metrics.total}
           </div>
-          <div className="text-xs text-muted mt-1">Configured catalog entries</div>
         </div>
 
-        <div className="card bg-base-100 shadow-sm border border-base-200 p-4 rounded-xl">
+        <div className="portal-card-box menu-summary-card">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted">Available Items</div>
           <div className="text-2xl font-bold mt-1 text-success">
             {isLoading ? '...' : metrics.available}
           </div>
-          <div className="text-xs text-muted mt-1">Orderable when category & counter active</div>
+          <div className="text-xs text-muted mt-1">Category and counter must be active</div>
         </div>
 
-        <div className="card bg-base-100 shadow-sm border border-base-200 p-4 rounded-xl">
+        <div className="portal-card-box menu-summary-card">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted">Unavailable Items</div>
           <div className="text-2xl font-bold mt-1 text-error">
             {isLoading ? '...' : metrics.unavailable}
@@ -369,18 +369,18 @@ export default function MenuManagement() {
       </div>
 
       {/* Search, Filter & Sort Toolbar */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-base-100 p-3 rounded-xl border border-base-200">
-        <div className="flex-1 max-w-sm">
+      <div className="menu-filter-toolbar bg-base-100 p-3 rounded-xl border border-base-200">
+        <div className="menu-search-control">
           <div className="relative">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search item name, description..."
+              placeholder="Search menu items..."
               className="input input-sm input-bordered w-full pl-8"
               disabled={isLoading}
             />
-            <span className="absolute left-2.5 top-2 text-xs text-muted">🔍</span>
+            <AppIcon name="search" size={15} className="absolute left-2.5 top-2 text-muted" />
             {searchQuery && (
               <button
                 type="button"
@@ -393,12 +393,12 @@ export default function MenuManagement() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="menu-select-controls">
           {/* Category Filter */}
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="select select-bordered select-xs"
+            className="select select-bordered select-xs menu-filter-select"
             disabled={isLoading}
           >
             <option value="ALL">All Categories</option>
@@ -413,19 +413,21 @@ export default function MenuManagement() {
           <select
             value={counterFilter}
             onChange={(e) => setCounterFilter(e.target.value)}
-            className="select select-bordered select-xs"
+            className="select select-bordered select-xs menu-filter-select"
             disabled={isLoading}
           >
             <option value="ALL">All Counters</option>
             {counters.map((ctr) => (
               <option key={ctr.id} value={ctr.id}>
-                Counter #{ctr.counter_number} ({ctr.name})
+                Counter {ctr.counter_number} ({ctr.name})
               </option>
             ))}
           </select>
 
+        </div>
+
           {/* Availability Filter Buttons */}
-          <div className="join">
+          <div className="join menu-availability-control">
             <button
               type="button"
               onClick={() => setAvailabilityFilter('ALL')}
@@ -453,7 +455,7 @@ export default function MenuManagement() {
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            className="select select-bordered select-xs"
+            className="select select-bordered select-xs menu-sort-control"
             disabled={isLoading}
           >
             <option value="NAME_ASC">Name (A-Z)</option>
@@ -462,7 +464,6 @@ export default function MenuManagement() {
             <option value="PRICE_DESC">Price (High to Low)</option>
             <option value="PREP_TIME">Prep Time</option>
           </select>
-        </div>
       </div>
 
       {/* Error Alert */}
@@ -486,10 +487,10 @@ export default function MenuManagement() {
           </div>
         ) : filteredItems.length === 0 ? (
           <div className="p-12 text-center text-muted">
-            <span className="text-4xl block mb-2">🍔</span>
+            <AppIcon name="food" size={34} className="block mb-2 text-muted" />
             {menuItems.length === 0 ? (
               <>
-                <h4 className="font-bold text-base text-base-content">No Menu Items Configured</h4>
+                <h4 className="font-bold text-base text-base-content">No menu items yet</h4>
                 <p className="text-sm mt-1 max-w-sm mx-auto">
                   This canteen does not have any food items in its catalog yet.
                 </p>
@@ -499,14 +500,14 @@ export default function MenuManagement() {
                     onClick={() => setIsCreateModalOpen(true)}
                     className="btn btn-primary btn-sm mt-4"
                   >
-                    ➕ Create First Menu Item
+                      Create First Menu Item
                   </button>
                 )}
               </>
             ) : (
               <>
-                <h4 className="font-bold text-base text-base-content">No Matching Items Found</h4>
-                <p className="text-sm mt-1">No items match your active search and filter settings.</p>
+                <h4 className="font-bold text-base text-base-content">No items found</h4>
+                <p className="text-sm mt-1">Try another search or filter.</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -555,15 +556,15 @@ export default function MenuManagement() {
                               className="w-full h-full object-cover"
                               onError={(e) => {
                                 e.currentTarget.style.display = 'none';
-                                e.currentTarget.nextSibling.style.display = 'block';
+                                e.currentTarget.nextSibling.style.display = 'grid';
                               }}
                             />
                           ) : null}
                           <span
-                            className="text-lg"
-                            style={{ display: item.image_url ? 'none' : 'block' }}
+                            className="menu-item-image-fallback"
+                            style={{ display: item.image_url ? 'none' : 'grid' }}
                           >
-                            🍔
+                            {item.name?.trim()?.charAt(0)?.toUpperCase() || '•'}
                           </span>
                         </div>
                       </td>
@@ -592,7 +593,7 @@ export default function MenuManagement() {
                             {cat.name} {!cat.is_active ? '(Inactive)' : ''}
                           </span>
                         ) : (
-                          <span className="text-xs text-muted">Category #{item.category_id}</span>
+                          <span className="text-xs text-muted">Category {item.category_id}</span>
                         )}
                       </td>
 
@@ -600,10 +601,10 @@ export default function MenuManagement() {
                       <td>
                         {ctr ? (
                           <span className="badge badge-sm badge-outline text-xs">
-                            Counter #{ctr.counter_number} ({ctr.name})
+                            Counter {ctr.counter_number} ({ctr.name})
                           </span>
                         ) : (
-                          <span className="text-xs text-muted">Counter #{item.counter_id}</span>
+                          <span className="text-xs text-muted">Counter {item.counter_id}</span>
                         )}
                       </td>
 
@@ -615,7 +616,7 @@ export default function MenuManagement() {
                       {/* Preparation Time */}
                       <td className="text-xs text-muted">
                         {item.preparation_time_minutes !== null && item.preparation_time_minutes !== undefined ? (
-                          <span>⏱️ {item.preparation_time_minutes} min</span>
+                          <span>  {item.preparation_time_minutes} min</span>
                         ) : (
                           '—'
                         )}
@@ -644,7 +645,7 @@ export default function MenuManagement() {
                                 className="btn btn-ghost btn-xs"
                                 title="Edit Item Details & Price"
                               >
-                                ✏️ Edit
+                                  Edit
                               </button>
                               <button
                                 type="button"
@@ -663,7 +664,7 @@ export default function MenuManagement() {
                             </>
                           ) : (
                             <span className="text-xs text-muted" title="You do not manage this item's counter">
-                              🔒 Locked
+                                Locked
                             </span>
                           )}
                         </div>

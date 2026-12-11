@@ -13,7 +13,9 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { getRoleDefaultPath } from '../utils/authUtils.js';
+import { getPostLoginPath } from '../utils/authUtils.js';
+import AuthPageLayout from '../components/AuthPageLayout.jsx';
+import AppIcon from '../components/AppIcon.jsx';
 
 export default function Login() {
   const { login } = useAuth();
@@ -25,6 +27,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   // Check if we arrived here from a registration or protected redirect
   const registrationSuccess = location.state?.registered;
@@ -34,10 +37,15 @@ export default function Login() {
     if (isSubmitting) return;
 
     setErrorMessage(null);
+    setFieldErrors({});
     const cleanEmail = email.trim();
 
     if (!cleanEmail || !password) {
       setErrorMessage('Please provide both your email address and password.');
+      setFieldErrors({
+        ...(!cleanEmail ? { email: 'Enter your email address.' } : {}),
+        ...(!password ? { password: 'Enter your password.' } : {}),
+      });
       return;
     }
 
@@ -47,7 +55,7 @@ export default function Login() {
 
       // Determine redirection destination
       const intendedDestination = location.state?.from?.pathname;
-      const destination = intendedDestination || getRoleDefaultPath(user.role);
+      const destination = getPostLoginPath(user.role, intendedDestination);
 
       navigate(destination, { replace: true });
     } catch (err) {
@@ -58,12 +66,10 @@ export default function Login() {
   };
 
   return (
-    <div className="auth-page">
+    <AuthPageLayout mode="login">
       <div className="auth-card">
         <div className="auth-header">
-          <span className="auth-logo">⚡</span>
-          <h2 className="auth-title">Sign In to SQMS</h2>
-          <p className="auth-subtitle">Enter your credentials to access your portal</p>
+          <h1 className="auth-title">Sign in</h1>
         </div>
 
         {registrationSuccess && (
@@ -73,14 +79,14 @@ export default function Login() {
         )}
 
         {errorMessage && (
-          <div className="alert-notice alert-danger" role="alert">
+          <div id="login-error" className="alert-notice alert-danger" role="alert">
             {errorMessage}
           </div>
         )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
           <div className="form-group">
-            <label htmlFor="login-email">Email Address</label>
+            <label htmlFor="login-email">Email</label>
             <input
               id="login-email"
               type="email"
@@ -89,36 +95,42 @@ export default function Login() {
               className="form-input"
               placeholder="user@example.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => { setEmail(e.target.value); setFieldErrors((errors) => ({ ...errors, email: undefined })); }}
               disabled={isSubmitting}
               required
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? 'login-email-error' : undefined}
             />
+            {fieldErrors.email && <small id="login-email-error" className="sqms-field-error">{fieldErrors.email}</small>}
           </div>
 
           <div className="form-group">
-            <div className="form-label-row">
-              <label htmlFor="login-password">Password</label>
+            <label htmlFor="login-password">Password</label>
+            <div className="sqms-password-input-wrap">
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                name="password"
+                autoComplete="current-password"
+                className="form-input sqms-password-input"
+                value={password}
+                onChange={(e) => { setPassword(e.target.value); setFieldErrors((errors) => ({ ...errors, password: undefined })); }}
+                disabled={isSubmitting}
+                required
+                aria-invalid={Boolean(fieldErrors.password)}
+                aria-describedby={fieldErrors.password ? 'login-password-error' : undefined}
+              />
               <button
                 type="button"
-                className="btn-toggle-password"
+                className="sqms-password-toggle"
                 onClick={() => setShowPassword((prev) => !prev)}
-                tabIndex="-1"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
               >
-                {showPassword ? 'Hide' : 'Show'}
+                <AppIcon name={showPassword ? 'eyeOff' : 'eye'} size={18} />
               </button>
             </div>
-            <input
-              id="login-password"
-              type={showPassword ? 'text' : 'password'}
-              name="password"
-              autoComplete="current-password"
-              className="form-input"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={isSubmitting}
-              required
-            />
+            {fieldErrors.password && <small id="login-password-error" className="sqms-field-error">{fieldErrors.password}</small>}
           </div>
 
           <button
@@ -132,18 +144,13 @@ export default function Login() {
 
         <div className="auth-footer">
           <p>
-            Do not have an account?{' '}
+            New here?{' '}
             <Link to="/register" className="auth-link">
-              Create Customer Account
-            </Link>
-          </p>
-          <p className="mt-2">
-            <Link to="/" className="text-muted text-xs">
-              &larr; Back to Home
+              Create account
             </Link>
           </p>
         </div>
       </div>
-    </div>
+    </AuthPageLayout>
   );
 }

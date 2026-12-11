@@ -9,6 +9,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { menuService } from '../../services/menuService.js';
 
@@ -44,20 +46,6 @@ export default function CreateCategoryModal({ isOpen, onClose, onSuccess, cantee
       }, 50);
     }
   }, [isOpen, canteenId]);
-
-  // Escape key handler
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -120,16 +108,10 @@ export default function CreateCategoryModal({ isOpen, onClose, onSuccess, cantee
   };
 
   return (
-    <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && !isSubmitting && onClose()}>
-      <div
-        className="modal-container max-w-md w-full animate-scale-up"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-category-title"
-      >
+    <ModalShell size="small" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="create-category-title">
         <div className="modal-header">
           <div className="flex items-center gap-2">
-            <span className="text-xl">📁</span>
+            <AppIcon name="categories" size={20} />
             <h3 id="create-category-title" className="modal-title font-bold text-lg">
               Add Menu Category
             </h3>
@@ -175,7 +157,7 @@ export default function CreateCategoryModal({ isOpen, onClose, onSuccess, cantee
             {errors.name ? (
               <span className="text-error text-xs mt-1 block">{errors.name}</span>
             ) : (
-              <span className="text-xs text-muted mt-1 block">Maximum 100 characters. Unique within this canteen.</span>
+              <span className="text-xs text-muted mt-1 block">Max 100 characters; unique to this canteen.</span>
             )}
           </div>
 
@@ -250,7 +232,6 @@ export default function CreateCategoryModal({ isOpen, onClose, onSuccess, cantee
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

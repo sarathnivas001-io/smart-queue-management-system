@@ -61,6 +61,7 @@ from app.models.order import Order
 from app.models.session import ServiceSession
 from app.models.user import CanteenStaff, User
 import app.models
+from test_support.safety import next_test_client_ip
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("stage8_reliability_tests")
@@ -182,7 +183,7 @@ class ASGIWebSocketClient:
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
             "headers": [(b"host", b"localhost")],
-            "client": ("127.0.0.1", 12345),
+            "client": (next_test_client_ip(), 12345),
             "server": ("testserver", 80),
         }
 
@@ -458,8 +459,15 @@ async def run_stage8_reliability_tests():
         print("[PASS] Test 8: Deduplication cache bounds memory: expired entries are pruned after window passes and capacity limits enforced.")
 
         # Initialize global redis_manager for end-to-end integration tests
-        test_redis = create_test_redis_client()
-        await redis_manager.init(client=test_redis, channel="sqms:events:stage85", start_listener=True)
+        # The application rate limiter executes an atomic Redis Lua script;
+        # use the explicitly configured isolated Redis for this global app
+        # integration section. Keep fakeredis for the unit scenarios above.
+        redis_ready = await redis_manager.init(
+            redis_url=settings.REDIS_URL,
+            channel="sqms:events:stage85",
+            start_listener=True,
+        )
+        assert redis_ready is True, "Configured isolated Redis must be ready for the app integration scenarios."
 
         # Seed test database entities
         async with TestSessionLocal() as session:
@@ -611,15 +619,16 @@ async def run_stage8_reliability_tests():
         # ======================================================================
         w2_conn_mgr = ConnectionManager()
         w2_mgr = RedisManager(conn_manager=w2_conn_mgr)
-        w2_client = create_test_redis_client()
-        await w2_mgr.init(client=w2_client, channel=redis_manager.channel, start_listener=True)
+        await w2_mgr.init(redis_url=settings.REDIS_URL, channel=redis_manager.channel, start_listener=True)
 
         class Worker2TestSocket:
             def __init__(self):
                 self.messages = []
+                self.message_received = asyncio.Event()
 
             async def send_text(self, text):
                 self.messages.append(json.loads(text))
+                self.message_received.set()
 
         sock_w2 = Worker2TestSocket()
         w2_conn_mgr._connections[uid_alice] = {sock_w2}
@@ -632,24 +641,60 @@ async def run_stage8_reliability_tests():
             "recipient_user_ids": [uid_alice],
             "payload": {"type": "worker.fanout", "data": "shared_success"},
         })
-        pub_client = create_test_redis_client()
-        await pub_client.publish(redis_manager.channel, raw_broadcast_envelope)
+        pub_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+        processed_counts = {"worker1": 0, "worker2": 0}
+        listener_progress = asyncio.Event()
+        original_w1_handler = redis_manager._handle_incoming_message
+        original_w2_handler = w2_mgr._handle_incoming_message
 
-        evt_w1 = await ws_alice.receive_json(timeout=2.0)
-        assert evt_w1["data"] == "shared_success"
+        async def observe_w1(raw_data):
+            await original_w1_handler(raw_data)
+            envelope = json.loads(raw_data)
+            if envelope.get("event_id") == shared_evt_id:
+                processed_counts["worker1"] += 1
+                listener_progress.set()
 
-        await asyncio.sleep(0.1)
-        assert len(sock_w2.messages) == 1
-        assert sock_w2.messages[0]["data"] == "shared_success"
-        print("[PASS] Test 10: Independent local delivery across multiple worker instances: each worker delivers to local sockets.")
+        async def observe_w2(raw_data):
+            await original_w2_handler(raw_data)
+            envelope = json.loads(raw_data)
+            if envelope.get("event_id") == shared_evt_id:
+                processed_counts["worker2"] += 1
+                listener_progress.set()
+
+        redis_manager._handle_incoming_message = observe_w1
+        w2_mgr._handle_incoming_message = observe_w2
+
+        async def wait_for_both_workers(count: int) -> None:
+            deadline = asyncio.get_running_loop().time() + 5.0
+            while any(value < count for value in processed_counts.values()):
+                listener_progress.clear()
+                if all(value >= count for value in processed_counts.values()):
+                    return
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise TimeoutError(f"Both Redis listeners did not process event delivery {count}.")
+                await asyncio.wait_for(listener_progress.wait(), timeout=remaining)
+
+        try:
+            await pub_client.publish(redis_manager.channel, raw_broadcast_envelope)
+            await wait_for_both_workers(1)
+
+            evt_w1 = await ws_alice.receive_json(timeout=2.0)
+            assert evt_w1["data"] == "shared_success"
+            assert len(sock_w2.messages) == 1
+            assert sock_w2.messages[0]["data"] == "shared_success"
+            print("[PASS] Test 10: Independent local delivery across multiple worker instances: each worker delivers to local sockets.")
 
         # Now republish the EXACT SAME event envelope: both workers MUST suppress it
-        await pub_client.publish(redis_manager.channel, raw_broadcast_envelope)
-        await asyncio.sleep(0.1)
-        assert await ws_alice.has_message() is False
-        assert len(sock_w2.messages) == 1  # Worker 2 suppressed duplicate as well
-        await pub_client.aclose()
-        await w2_mgr.close()
+            await pub_client.publish(redis_manager.channel, raw_broadcast_envelope)
+            await wait_for_both_workers(2)
+            assert await ws_alice.has_message() is False
+            assert len(sock_w2.messages) == 1  # Worker 2 suppressed duplicate as well
+        finally:
+            redis_manager._handle_incoming_message = original_w1_handler
+            w2_mgr._handle_incoming_message = original_w2_handler
+            await pub_client.aclose()
+            await w2_mgr.close()
         print("[PASS] Test 11: Multi-worker duplicate event suppression: both workers receive duplicate and independently suppress it.")
 
         # ======================================================================

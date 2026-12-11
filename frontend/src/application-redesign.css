@@ -1,0 +1,110 @@
+/* Page and component layout refinements. Theme tokens and shared controls live
+   in design-system.css so this feature sheet cannot silently replace the palette. */
+
+.sqms-dashboard { min-height: 100vh; background: var(--sqms-bg); color: var(--sqms-text); }
+.sqms-topbar { min-height: 62px; gap: 1rem; padding: .6rem clamp(1rem, 2.4vw, 2rem); background: var(--sqms-header); border-color: var(--sqms-border); }
+.sqms-brand-mark { border-radius: 9px; color: var(--sqms-brand-on); background: var(--sqms-brand); }
+.sqms-brand-name { font-size: 1rem; letter-spacing: -.02em; }
+.sqms-portal-label { font-size: .8rem; }
+.sqms-dashboard-frame { min-height: calc(100vh - 62px); grid-template-columns: var(--sqms-sidebar-width) minmax(0, 1fr); }
+.sqms-sidebar { position: sticky; top: 62px; align-self: start; height: calc(100vh - 62px); min-height: 0; overflow-y: auto; gap: 1rem; padding: 1.1rem .85rem; border-color: var(--sqms-border); background: var(--sqms-sidebar); }
+.sqms-sidebar nav { gap: .2rem; }
+.sqms-sidebar-caption { font-size: .66rem; letter-spacing: .1em; }
+.sqms-nav-link { min-height: 40px; border-radius: 8px; font-size: .84rem; }
+.sqms-nav-link.is-active { color: var(--sqms-brand); background: var(--sqms-accent-surface); box-shadow: inset 2px 0 var(--sqms-brand); }
+.sqms-workspace { padding: clamp(1rem, 2vw, 1.75rem) clamp(1rem, 2.5vw, 2.25rem) 2.5rem; }
+.sqms-page-context { min-height: 24px; margin-bottom: .65rem; font-size: .74rem; }
+.sqms-workspace .portal-content { width: 100%; max-width: 1440px; margin-inline: auto; }
+
+.portal-content-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.2rem; }
+.portal-content-header > div:first-child { min-width: 0; }
+.counter-page-header > div:first-child { flex: 1 1 380px; }
+.portal-content-title { color: var(--sqms-text); font-size: clamp(1.25rem, 1.8vw, 1.65rem); line-height: 1.25; letter-spacing: -.035em; font-weight: 730; }
+.portal-content-subtitle { max-width: 70ch; margin-top: .35rem; color: var(--sqms-text-muted); font-size: .88rem; }
+.portal-card-box, .portal-card, .stat-card, .metric-card, .counter-card, .session-card, .order-card {
+  border: 1px solid var(--sqms-border); border-radius: var(--sqms-radius); background: var(--sqms-surface); box-shadow: 0 1px 2px rgb(20 42 54 / 3%); color: var(--sqms-text);
+}
+.portal-card-box { padding: clamp(.9rem, 1.5vw, 1.2rem); }
+.portal-card-box h2, .portal-card-box h3, .portal-card-box h4 { color: var(--sqms-text); }
+.sqms-admin-page .card, .sqms-ops-page .portal-card-box.metric-card { height: auto; min-height: 112px; overflow: visible; }
+.sqms-admin-page .metric-card::after { display: none; }
+.category-summary-card { display: flex; min-width: 0; min-height: 112px; flex-direction: column; justify-content: center; gap: .25rem; padding: 1rem; }
+.menu-summary-card { display: grid; min-width: 0; min-height: 112px; align-content: center; gap: .15rem; overflow: visible; padding: 1rem; }
+.menu-summary-card > * { line-height: 1.4; }
+.menu-filter-toolbar { display: grid; grid-template-columns: minmax(220px, 1.25fr) minmax(280px, 1.5fr) auto minmax(145px, .8fr); align-items: center; gap: .65rem; }
+.menu-search-control, .menu-search-control > div, .menu-select-controls { min-width: 0; }
+.menu-search-control input, .menu-filter-select, .menu-sort-control { width: 100%; min-width: 0; }
+.menu-select-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.menu-availability-control { display: flex; min-width: 0; }
+.menu-availability-control .btn { min-width: 0; white-space: nowrap; }
+.portal-cards-grid, .metric-grid { gap: .85rem; }
+.sqms-workspace .portal-content form { min-width: 0; }
+.sqms-workspace .portal-content label { min-width: 0; }
+
+.sqms-account-popover { border-radius: 10px; }
+
+.sqms-dashboard-admin, .sqms-dashboard-staff, .sqms-dashboard-super-admin { background: var(--sqms-bg); }
+.sqms-workspace-card { border-radius: 9px; background: var(--sqms-surface-muted); }
+.sqms-status.is-active { color: var(--sqms-success); }
+.sqms-dashboard .badge, .sqms-dashboard .status-pill { border-radius: 999px; }
+.counter-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem; }
+.counter-summary-grid > * { min-width: 0; }
+.staff-summary-grid, .session-summary-grid { min-width: 0; }
+
+@media (max-width: 900px) {
+  .sqms-dashboard-frame, .sqms-dashboard-frame.is-sidebar-collapsed { display: block; }
+  .sqms-mobile-menu-button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: .45rem .7rem; border: 1px solid var(--sqms-border); border-radius: 8px; background: var(--sqms-surface); color: var(--sqms-text); font-size: .8rem; }
+  .sqms-sidebar-toggle { display: none; }
+  .sqms-sidebar { display: none; position: fixed; z-index: var(--sqms-z-drawer); top: 58px; bottom: 0; left: 0; width: min(84vw, 300px); overflow-y: auto; box-shadow: var(--sqms-shadow); }
+  .sqms-sidebar.is-open { display: flex; }
+  .sqms-workspace { padding: 1rem; }
+  .counter-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1100px) {
+  .sqms-public-app .sqms-public-header { flex-wrap: wrap; gap: .55rem; padding-inline: 1rem; }
+  .sqms-public-app .sqms-public-nav { order: 3; flex: 1 0 100%; width: 100%; overflow-x: auto; }
+  .sqms-public-app .sqms-public-actions { order: 2; margin-left: auto; flex-shrink: 0; }
+}
+
+@media (max-width: 1240px) {
+  .sqms-dashboard-frame:not(.is-sidebar-collapsed) { grid-template-columns: 218px minmax(0, 1fr); }
+  .sqms-workspace { padding-inline: 1rem; }
+  .sqms-admin-page .canteen-overview-metric-grid,
+  .sqms-admin-page .counter-summary-grid,
+  .sqms-admin-page .staff-summary-grid,
+  .sqms-admin-page .session-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sqms-admin-page .canteen-overview-management-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .counter-page-header > div:first-child { flex-basis: min(100%, 380px); }
+  .menu-filter-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .menu-search-control, .menu-select-controls { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .sqms-topbar { min-height: 58px; }
+  .sqms-dashboard-frame { min-height: calc(100vh - 58px); }
+  .sqms-sidebar { top: 58px; }
+  .portal-content-header { align-items: flex-start; }
+  .portal-content-header > .btn, .portal-content-header > button { width: auto; }
+  .portal-card-box { padding: .9rem; }
+  .sqms-workspace .overflow-x-auto { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+  .sqms-workspace .overflow-x-auto table { min-width: 620px; }
+  .menu-filter-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .menu-search-control, .menu-select-controls { grid-column: auto; }
+  .menu-select-controls { grid-template-columns: minmax(0, 1fr); }
+  .menu-availability-control { width: 100%; }
+  .menu-availability-control .btn { flex: 1 1 0; font-size: .72rem; padding-inline: .4rem; }
+  .sqms-admin-page .canteen-overview-metric-grid,
+  .sqms-admin-page .counter-summary-grid,
+  .sqms-admin-page .staff-summary-grid,
+  .sqms-admin-page .session-summary-grid,
+  .sqms-admin-page .canteen-overview-management-grid { grid-template-columns: minmax(0, 1fr); }
+  .counter-page-header > div:first-child { flex-basis: 100%; }
+  .sqms-public-app .sqms-public-header { padding-inline: .8rem; }
+  .sqms-public-app .sqms-public-actions { flex: 1 0 100%; justify-content: flex-end; margin-left: 0; }
+}
+@media (max-width: 420px) {
+  .counter-summary-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

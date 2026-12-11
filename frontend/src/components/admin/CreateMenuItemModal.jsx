@@ -12,6 +12,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useAdmin } from '../../context/AdminContext.jsx';
 import { menuService } from '../../services/menuService.js';
@@ -76,20 +78,6 @@ export default function CreateMenuItemModal({
     }
   }, [isOpen, canteenId, categories, counters]);
 
-  // Escape key handler
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
-
   if (!isOpen) return null;
 
   // Safe image URL check
@@ -117,7 +105,7 @@ export default function CreateMenuItemModal({
 
     // 3. Counter validation
     if (!counterId) {
-      errs.counterId = 'Please select a fulfillment counter.';
+      errs.counterId = 'Select a counter.';
     } else if (!canManageCounter(counterId)) {
       errs.counterId = 'You do not have management authority for this counter.';
     }
@@ -217,16 +205,10 @@ export default function CreateMenuItemModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && !isSubmitting && onClose()}>
-      <div
-        className="modal-container max-w-lg w-full animate-scale-up"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-item-title"
-      >
+    <ModalShell size="large" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="create-item-title">
         <div className="modal-header">
           <div className="flex items-center gap-2">
-            <span className="text-xl">🍔</span>
+            <AppIcon name="food" size={20} />
             <h3 id="create-item-title" className="modal-title font-bold text-lg">
               Add Menu Item
             </h3>
@@ -242,7 +224,7 @@ export default function CreateMenuItemModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="modal-body space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+        <form onSubmit={handleSubmit} className="modal-body space-y-4">
           {submitError && (
             <div className="alert alert-error text-xs p-3 rounded-lg border border-red-500/40 bg-red-500/10">
               <span className="font-semibold">Error:</span> {submitError}
@@ -251,7 +233,7 @@ export default function CreateMenuItemModal({
 
           {manageableCounters.length === 0 && (
             <div className="alert alert-warning text-xs p-3 rounded-lg border border-warning/40 bg-warning/10">
-              <span>⚠️ You do not have manager authority over any counters in this canteen to create items.</span>
+                <span>You need manager access to a counter to create menu items.</span>
             </div>
           )}
 
@@ -278,7 +260,7 @@ export default function CreateMenuItemModal({
             {errors.name ? (
               <span className="text-error text-xs mt-1 block">{errors.name}</span>
             ) : (
-              <span className="text-xs text-muted mt-1 block">Maximum 150 characters. Unique per counter.</span>
+              <span className="text-xs text-muted mt-1 block">Max 150 characters; unique to this counter.</span>
             )}
           </div>
 
@@ -315,7 +297,7 @@ export default function CreateMenuItemModal({
             {/* Counter Scope */}
             <div className="form-group">
               <label htmlFor="item-counter-select" className="form-label font-medium text-sm">
-                Fulfillment Counter <span className="text-red-500">*</span>
+                Counter <span className="text-red-500">*</span>
               </label>
               <select
                 id="item-counter-select"
@@ -331,7 +313,7 @@ export default function CreateMenuItemModal({
                 <option value="">-- Select Counter --</option>
                 {manageableCounters.map((ctr) => (
                   <option key={ctr.id} value={ctr.id}>
-                    Counter #{ctr.counter_number} — {ctr.name} {!ctr.is_active ? '(Inactive)' : ''}
+                    Counter {ctr.counter_number} — {ctr.name} {!ctr.is_active ? '(Inactive)' : ''}
                   </option>
                 ))}
               </select>
@@ -348,8 +330,8 @@ export default function CreateMenuItemModal({
               <label htmlFor="item-price-input" className="form-label font-medium text-sm">
                 Price (₹) <span className="text-red-500">*</span>
               </label>
-              <div className="relative">
-                <span className="absolute left-3 top-2 text-sm text-muted">₹</span>
+              <div className="input-prefix">
+                <span aria-hidden="true">₹</span>
                 <input
                   id="item-price-input"
                   type="text"
@@ -368,7 +350,7 @@ export default function CreateMenuItemModal({
               {errors.price ? (
                 <span className="text-error text-xs mt-1 block">{errors.price}</span>
               ) : (
-                <span className="text-xs text-muted mt-1 block">Authoritative Decimal monetary value (e.g. 45.00).</span>
+                <span className="text-xs text-muted mt-1 block">Price in rupees (e.g. 45.00).</span>
               )}
             </div>
 
@@ -394,7 +376,7 @@ export default function CreateMenuItemModal({
               {errors.prepTime ? (
                 <span className="text-error text-xs mt-1 block">{errors.prepTime}</span>
               ) : (
-                <span className="text-xs text-muted mt-1 block">Estimated kitchen prep time (optional).</span>
+                <span className="text-xs text-muted mt-1 block">Prep time (optional).</span>
               )}
             </div>
           </div>
@@ -460,8 +442,8 @@ export default function CreateMenuItemModal({
                       onError={() => setImageLoadError(true)}
                     />
                   ) : (
-                    <span className="text-xl text-muted" title="Image failed to load">
-                      ⚠️
+                    <span className="menu-item-image-fallback" title="Image preview unavailable">
+                      <span aria-hidden="true">Preview</span>
                     </span>
                   )}
                 </div>
@@ -523,7 +505,6 @@ export default function CreateMenuItemModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

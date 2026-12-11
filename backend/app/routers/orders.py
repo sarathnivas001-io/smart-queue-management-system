@@ -173,7 +173,7 @@ async def create_order_endpoint(
     except (OrderSessionNotFoundError, InactiveCanteenCounterError, MenuItemNotFoundError) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except OrderSessionNotActiveError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except MenuItemCounterMismatchError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except InactiveUserError as exc:

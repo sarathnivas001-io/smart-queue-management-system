@@ -1,14 +1,19 @@
 from contextlib import asynccontextmanager
 import logging
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.redis import redis_manager
 from app.database import get_db
+from app.core.websocket import connection_manager
+from app.observability.logging import configure_logging
+from app.observability.middleware import request_observability_middleware
+from app.observability.health import database_ready, metrics_response, readiness_result
+from app.observability.metrics import set_metrics_collection_enabled, set_redis_state
+from app.observability.process import start_resource_sampler, stop_resource_sampler
 from app.routers.auth import router as auth_router
 from app.routers.canteens import router as canteens_router
 from app.routers.orders import customer_router as customer_orders_router
@@ -24,21 +29,35 @@ async def lifespan(app: FastAPI):
     Application lifespan context manager managing startup and shutdown
     of Redis connectivity and background distributed Pub/Sub listener.
     """
+    configure_logging()
+    set_metrics_collection_enabled(settings.METRICS_COLLECTION_ENABLED)
+    if settings.RESOURCE_METRICS_ENABLED and settings.METRICS_COLLECTION_ENABLED:
+        start_resource_sampler(settings.RESOURCE_METRICS_INTERVAL_SECONDS)
+
     # Startup: Initialize Redis and background listener
     logger.info("Starting up SQMS application: initializing Redis connectivity...")
     try:
-        await redis_manager.init()
+        connected = await redis_manager.init()
+        set_redis_state(connected, redis_manager.is_connected and bool(redis_manager.get_connection_status()["listener_running"]))
     except Exception as exc:
-        logger.warning("Redis initialization encountered an error (continuing startup with local fallback): %s", exc)
+        set_redis_state(False, False)
+        logger.warning("Redis initialization encountered an error", extra={"exception_type": type(exc).__name__})
 
-    yield
-
-    # Shutdown: Cleanly close Redis connections and background tasks
-    logger.info("Shutting down SQMS application: closing Redis connections...")
     try:
-        await redis_manager.close()
-    except Exception as exc:
-        logger.warning("Error during Redis shutdown: %s", exc)
+        yield
+    finally:
+        stop_resource_sampler()
+        try:
+            await connection_manager.disconnect_all()
+        except Exception as exc:
+            logger.warning("Error closing WebSocket connections during shutdown", extra={"exception_type": type(exc).__name__})
+        # Shutdown: Cleanly close Redis connections and background tasks
+        logger.info("Shutting down SQMS application: closing Redis connections...")
+        try:
+            await redis_manager.close()
+            set_redis_state(False, False)
+        except Exception as exc:
+            logger.warning("Error during Redis shutdown", extra={"exception_type": type(exc).__name__})
 
 
 app = FastAPI(
@@ -66,6 +85,11 @@ async def security_headers(request, call_next):
     if settings.ENVIRONMENT.lower() in ("production", "prod") and request.url.scheme == "https":
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
+
+
+@app.middleware("http")
+async def observability_middleware(request, call_next):
+    return await request_observability_middleware(request, call_next)
 
 # Set up CORS middleware
 app.add_middleware(
@@ -124,6 +148,12 @@ async def health_check():
     return {"status": "healthy"}
 
 
+@app.get("/health/live", tags=["Health"], summary="Process liveness", include_in_schema=False)
+async def liveness_check():
+    """Confirms only that the application process can respond; it does not probe dependencies."""
+    return {"status": "live"}
+
+
 @app.get(
     "/health/db",
     tags=["Health"],
@@ -153,45 +183,18 @@ async def db_health_check(db: AsyncSession = Depends(get_db)):
     Executes 'SELECT 1' via SQLAlchemy's text() construct.
     Returns HTTP 200 on success, or HTTP 503 if the database is unreachable.
     """
-    try:
-        result = await db.execute(text("SELECT 1"))
-        if result.scalar() != 1:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Database service unavailable",
-            )
-        return {"status": "healthy", "database": "connected"}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.error("Database health check failed: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database service unavailable",
-        )
+    if not await database_ready(db):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database service unavailable")
+    return {"status": "healthy", "database": "connected"}
 
 
 @app.get("/health/ready", tags=["Health"], summary="Dependency readiness check")
 async def readiness_check(db: AsyncSession = Depends(get_db)):
-    """Checks PostgreSQL and, in production, the required Redis dependency."""
-    try:
-        await db.execute(text("SELECT 1"))
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database service unavailable",
-        ) from None
+    """Checks PostgreSQL and Redis when it is required by rate limiting/security."""
+    return await readiness_result(db)
 
-    redis_state = "connected" if redis_manager.is_connected else "degraded"
-    if settings.ENVIRONMENT.lower() in ("production", "prod"):
-        client = redis_manager.client
-        try:
-            if client is None or not await client.ping():
-                raise RuntimeError("Redis did not respond to PING")
-            redis_state = "connected"
-        except Exception:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Redis service unavailable",
-            ) from None
-    return {"status": "ready", "database": "connected", "redis": redis_state}
+
+@app.get("/metrics", include_in_schema=False)
+async def prometheus_metrics(request: Request):
+    """Expose local process metrics only when enabled and the peer is allowlisted."""
+    return await metrics_response(request)

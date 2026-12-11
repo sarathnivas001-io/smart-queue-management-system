@@ -11,6 +11,9 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import counterDisplayName from '../../utils/counterDisplayName.js';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { staffService } from '../../services/staffService.js';
 
@@ -58,17 +61,6 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
     }
   }, [canteenId, isOpen, onClose]);
 
-  // Handle Escape key
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen && !isSubmitting && !isLookingUp) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, isLookingUp, onClose]);
-
   if (!isOpen) return null;
 
   // Step 1: Candidate Lookup by Email
@@ -93,10 +85,10 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
       console.error('[AssignStaffModal] Candidate lookup failed:', err);
       if (err.status === 404) {
         setLookupError(
-          'No eligible staff candidate found with this email. Only active accounts with global role STAFF or CANTEEN_ADMIN can be assigned. Customers must be provisioned as staff first.'
+          'No eligible staff found. Use an active staff or canteen admin account. Customer accounts must be set up as staff first.'
         );
       } else if (err.status === 403) {
-        setLookupError('Permission denied: You do not have permissions to perform candidate lookups for this canteen.');
+        setLookupError('You do not have permission to find staff for this canteen.');
       } else {
         setLookupError(err.message || 'Failed to search candidate.');
       }
@@ -144,7 +136,7 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
       if (err.status === 409) {
         setSubmitError(
           `An active assignment already exists for this staff member with this scope (${
-            selectedCounterId ? `Counter #${selectedCounterId}` : 'Canteen-wide'
+            selectedCounterId ? `Counter ${selectedCounterId}` : 'Entire canteen'
           }).`
         );
       } else if (err.status === 403) {
@@ -168,33 +160,23 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
   const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
 
   return (
-    <div
-      className="modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting && !isLookingUp) {
-          onClose();
-        }
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="assign-staff-title"
-    >
-      <div className="modal-card bg-surface border rounded-xl max-w-lg w-full p-6 shadow-2xl">
+    <ModalShell size="standard" onClose={onClose} disableDismiss={isSubmitting || isLookingUp} ariaLabelledBy="assign-staff-title">
         {/* Modal Header */}
         <div className="modal-header flex items-center justify-between pb-3 border-b mb-4">
           <div className="flex items-center gap-2">
-            <span className="text-xl">👤➕</span>
+            <AppIcon name="staff" size={20} />
             <h3 id="assign-staff-title" className="text-lg font-bold">
-              Assign Staff Member
+              Assign Staff
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="btn btn-subtle btn-xs text-muted"
+            className="sqms-icon-button"
             disabled={isSubmitting || isLookingUp}
             aria-label="Close modal"
           >
+            <AppIcon name="close" size={16} />
             ✕
           </button>
         </div>
@@ -206,19 +188,18 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Step 1: Candidate Discovery */}
-          <div className="candidate-lookup-box p-3 border rounded-lg bg-surface/50">
-            <label className="form-label text-xs font-bold uppercase tracking-wider block mb-1" htmlFor="candidate-email">
-              Step 1: Find Eligible Staff Candidate <span className="text-danger">*</span>
+        <form onSubmit={handleSubmit} className="modal-body assign-staff-form">
+          <div className="assign-staff-email-field">
+            <label className="form-label" htmlFor="candidate-email">
+              Email <span className="text-danger">*</span>
             </label>
-            <div className="flex gap-2">
+            <div className="assign-staff-email-row">
               <input
                 id="candidate-email"
                 ref={emailInputRef}
                 type="email"
-                className="form-input flex-1 text-sm"
-                placeholder="Enter user email (e.g. staff@example.com)"
+                className="form-input"
+                placeholder="name@example.com"
                 value={emailInput}
                 onChange={handleEmailChange}
                 disabled={isSubmitting || isLookingUp}
@@ -250,7 +231,7 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
                     </span>
                   </div>
                   <div className="text-xs text-muted">
-                    {candidate.email} • User ID: #{candidate.user_id}
+                    {candidate.email}
                   </div>
                 </div>
                 <span className="text-success text-xs font-semibold flex items-center gap-1">
@@ -260,10 +241,9 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
             )}
           </div>
 
-          {/* Step 2: Operational Role Selection */}
           <div className="form-group">
-            <label className="form-label text-sm font-semibold block mb-1" htmlFor="assign-role">
-              Step 2: Operational Staff Role <span className="text-danger">*</span>
+            <label className="form-label" htmlFor="assign-role">
+              Role <span className="text-danger">*</span>
             </label>
             <select
               id="assign-role"
@@ -272,23 +252,22 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
               onChange={(e) => setSelectedRole(e.target.value)}
               disabled={isSubmitting || !candidate}
             >
-              <option value="OPERATOR">OPERATOR (Kitchen Preparation & Token Advancement)</option>
-              <option value="CASHIER">CASHIER (Read-Only Queue & Order Inquiries)</option>
+              <option value="OPERATOR">Operator</option>
+              <option value="CASHIER">Cashier</option>
               {isSuperAdmin && (
-                <option value="MANAGER">MANAGER (Full Operational & Assignment Management)</option>
+                <option value="MANAGER">Manager</option>
               )}
             </select>
             <span className="text-xs text-muted block mt-1">
               {!isSuperAdmin
-                ? 'Only OPERATOR and CASHIER roles can be assigned by Canteen Administrators.'
-                : 'Super Admin mode: MANAGER role assignment enabled.'}
+                ? 'Canteen admins can assign operators and cashiers.'
+                : 'You can also assign managers.'}
             </span>
           </div>
 
-          {/* Step 3: Scope Selection */}
           <div className="form-group">
-            <label className="form-label text-sm font-semibold block mb-1" htmlFor="assign-counter">
-              Step 3: Assignment Scope <span className="text-danger">*</span>
+            <label className="form-label" htmlFor="assign-counter">
+              Assignment Scope <span className="text-danger">*</span>
             </label>
             <select
               id="assign-counter"
@@ -297,24 +276,27 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
               onChange={(e) => setSelectedCounterId(e.target.value)}
               disabled={isSubmitting || !candidate}
             >
-              <option value="">Canteen-wide (Applies to all counters in this canteen)</option>
-              {counters.map((ctr) => (
-                <option key={ctr.id} value={ctr.id}>
-                  Counter #{ctr.counter_number}: {ctr.name} {!ctr.is_active ? '(Inactive)' : ''}
-                </option>
-              ))}
+              <option value="">Entire canteen</option>
+              {counters.map((ctr) => {
+                const counterName = counterDisplayName(ctr);
+                return (
+                  <option key={ctr.id} value={ctr.id}>
+                    Counter {ctr.counter_number}{counterName ? ` — ${counterName}` : ''} {!ctr.is_active ? '(Inactive)' : ''}
+                  </option>
+                );
+              })}
             </select>
             <span className="text-xs text-muted block mt-1">
-              Select Canteen-wide or a specific counter within this canteen.
+              Choose the entire canteen or one counter.
             </span>
           </div>
 
           {/* Modal Actions */}
-          <div className="modal-actions flex justify-end gap-3 pt-3 border-t">
+          <div className="modal-actions flex justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="btn btn-secondary btn-sm"
+              className="btn btn-outline btn-sm"
               disabled={isSubmitting || isLookingUp}
             >
               Cancel
@@ -326,15 +308,14 @@ export default function AssignStaffModal({ isOpen, onClose, canteenId, counters 
             >
               {isSubmitting ? (
                 <>
-                  <span className="animate-spin text-xs">⏳</span> Assigning...
+                  <span className="sqms-inline-spinner" aria-hidden="true" /> Assigning...
                 </>
               ) : (
-                'Assign Staff Member'
+                'Assign Staff'
               )}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

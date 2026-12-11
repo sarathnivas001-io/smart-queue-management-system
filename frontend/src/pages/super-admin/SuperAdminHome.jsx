@@ -77,11 +77,10 @@ export default function SuperAdminHome() {
   const lastUpdated = dashboard?.generated_at ? new Date(dashboard.generated_at).toLocaleString() : '';
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-ops-page sqms-super-admin-page">
       <div className="portal-content-header flex justify-between items-start flex-wrap gap-4">
         <div>
           <h2 className="portal-content-title">System Dashboard</h2>
-          <p className="portal-content-subtitle">Global operational metrics from the SQMS database.</p>
         </div>
         <div className="flex flex-wrap gap-3 items-end">
           <label className="flex flex-col gap-1">
@@ -114,7 +113,7 @@ export default function SuperAdminHome() {
       ) : dashboard ? (
         <>
           <p className="text-xs text-muted mb-4" aria-live="polite">
-            Snapshot generated {lastUpdated}. Order summaries cover {WINDOWS.find((item) => item.value === dashboard.window)?.label.toLowerCase()}.
+            Last updated {lastUpdated} · Period: {WINDOWS.find((item) => item.value === dashboard.window)?.label.toLowerCase()}.
           </p>
           <div className="portal-cards-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <MetricCard title="Canteens" {...dashboard.canteens} />

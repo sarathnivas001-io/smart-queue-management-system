@@ -13,6 +13,7 @@ import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useAdmin } from '../../context/AdminContext.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
 
 export default function AdminHome() {
   const { user } = useAuth();
@@ -43,10 +44,10 @@ export default function AdminHome() {
 
   if (isLoadingCanteens) {
     return (
-      <div className="portal-content">
+      <div className="portal-content sqms-ops-page sqms-admin-page">
         <div className="loading-state">
           <div className="loading-spinner"></div>
-          <p className="loading-text">Discovering authorized managed canteens...</p>
+          <p className="loading-text">Loading your canteens...</p>
         </div>
       </div>
     );
@@ -54,12 +55,12 @@ export default function AdminHome() {
 
   if (error) {
     return (
-      <div className="portal-content">
+      <div className="portal-content sqms-ops-page sqms-admin-page">
         <div className="error-banner">
-          <div className="error-title">Unable to Load Managed Canteens</div>
+          <div className="error-title">Canteens unavailable</div>
           <div className="error-message">{error}</div>
           <button onClick={refreshCanteens} className="btn btn-secondary btn-sm mt-3">
-            Retry Canteen Discovery
+            Retry
           </button>
         </div>
       </div>
@@ -68,17 +69,16 @@ export default function AdminHome() {
 
   // Meaningful empty state when administrator has no assigned canteens
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-ops-page sqms-admin-page">
       <div className="empty-state-card text-center p-8">
-        <div className="empty-icon text-4xl mb-4">🏪</div>
-        <h3 className="empty-title text-xl font-bold mb-2">No Managed Canteens Assigned</h3>
+        <div className="empty-icon mb-4"><AppIcon name="building" size={34} /></div>
+        <h3 className="empty-title text-xl font-bold mb-2">No canteens assigned</h3>
         <p className="empty-desc text-muted max-w-md mx-auto mb-6">
-          Your account ({user?.email}) currently does not hold an active staff assignment for any food canteen.
-          To manage a canteen, a Super Administrator must first assign you as a Manager.
+          Ask a Super Admin to assign you as a canteen manager.
         </p>
         <div className="empty-actions flex justify-center gap-3">
           <button onClick={refreshCanteens} className="btn btn-primary btn-sm">
-            Refresh Assignment Status
+            Refresh
           </button>
         </div>
       </div>

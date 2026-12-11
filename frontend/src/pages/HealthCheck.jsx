@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { checkAppHealth, checkDbHealth } from '../services/healthService.js';
 import { config } from '../services/config.js';
+import AppIcon from '../components/AppIcon.jsx';
 
 export default function HealthCheck() {
   const [appStatus, setAppStatus] = useState({
@@ -76,18 +77,18 @@ export default function HealthCheck() {
     <div className="health-check-section">
       <div className="health-header">
         <div>
-          <h2 className="health-title">Backend Integration & Diagnostics</h2>
+          <h1 className="health-title">System health</h1>
           <p className="health-subtitle">
-            Live HTTP health diagnostics between React frontend and FastAPI backend.
+            Check application and database status.
           </p>
         </div>
         <button
           className="refresh-button"
           onClick={() => performHealthChecks()}
           disabled={isRefreshing}
-          aria-label="Re-run Health Checks"
+          aria-label="Refresh health checks"
         >
-          {isRefreshing ? 'Checking...' : '↻ Re-run Checks'}
+          {isRefreshing ? 'Checking...' : <><AppIcon name="refresh" size={16} /> Refresh</>}
         </button>
       </div>
 
@@ -95,31 +96,30 @@ export default function HealthCheck() {
         {/* Backend API Health Card */}
         <div className={`health-card ${appStatus.status}`}>
           <div className="health-card-header">
-            <span className="health-card-icon">⚡</span>
             <div className="health-card-info">
-              <h3 className="health-card-title">Backend API Service</h3>
+              <h3 className="health-card-title">Application</h3>
               <p className="health-card-endpoint">{config.backendBaseUrl}/health</p>
             </div>
-            <span className={`status-pill ${appStatus.status}`}>
+            <span aria-live="polite" className={`status-pill ${appStatus.status}`}>
               {appStatus.status === 'checking' && 'Checking...'}
-              {appStatus.status === 'healthy' && 'Healthy (200 OK)'}
+              {appStatus.status === 'healthy' && 'Available'}
               {appStatus.status === 'error' && 'Unavailable'}
             </span>
           </div>
 
           <div className="health-card-body">
             {appStatus.status === 'checking' && (
-              <p className="status-text muted">Querying backend service...</p>
+              <p className="status-text muted">Checking application...</p>
             )}
             {appStatus.status === 'healthy' && (
               <div className="response-box success">
-                <span className="response-label">Response payload:</span>
+                <span className="response-label">Details:</span>
                 <code>{JSON.stringify(appStatus.data)}</code>
               </div>
             )}
             {appStatus.status === 'error' && (
               <div className="response-box error">
-                <span className="response-label">Diagnostics error:</span>
+                <span className="response-label">Error details:</span>
                 <code>{appStatus.error}</code>
               </div>
             )}
@@ -129,31 +129,30 @@ export default function HealthCheck() {
         {/* Database Health Card */}
         <div className={`health-card ${dbStatus.status}`}>
           <div className="health-card-header">
-            <span className="health-card-icon">🗄️</span>
             <div className="health-card-info">
-              <h3 className="health-card-title">PostgreSQL Database</h3>
+              <h3 className="health-card-title">Database</h3>
               <p className="health-card-endpoint">{config.backendBaseUrl}/health/db</p>
             </div>
-            <span className={`status-pill ${dbStatus.status}`}>
+            <span aria-live="polite" className={`status-pill ${dbStatus.status}`}>
               {dbStatus.status === 'checking' && 'Checking...'}
-              {dbStatus.status === 'connected' && 'Connected (200 OK)'}
+              {dbStatus.status === 'connected' && 'Connected'}
               {dbStatus.status === 'error' && 'Disconnected'}
             </span>
           </div>
 
           <div className="health-card-body">
             {dbStatus.status === 'checking' && (
-              <p className="status-text muted">Verifying PostgreSQL connectivity via SQLAlchemy...</p>
+              <p className="status-text muted">Checking database...</p>
             )}
             {dbStatus.status === 'connected' && (
               <div className="response-box success">
-                <span className="response-label">Response payload:</span>
+                <span className="response-label">Details:</span>
                 <code>{JSON.stringify(dbStatus.data)}</code>
               </div>
             )}
             {dbStatus.status === 'error' && (
               <div className="response-box error">
-                <span className="response-label">Diagnostics error:</span>
+                <span className="response-label">Error details:</span>
                 <code>{dbStatus.error}</code>
               </div>
             )}
@@ -162,8 +161,8 @@ export default function HealthCheck() {
       </div>
 
       <div className="health-meta">
-        <span>Target API Prefix: <code>{config.apiBaseUrl}</code></span>
-        {lastChecked && <span>Last Checked: {lastChecked}</span>}
+        <span>API URL: <code>{config.apiBaseUrl}</code></span>
+        {lastChecked && <span>Last checked: {lastChecked}</span>}
       </div>
     </div>
   );

@@ -15,6 +15,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useAdmin } from '../../context/AdminContext.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
+import ModalShell from '../../components/ModalShell.jsx';
 
 export default function CanteenOverview() {
   const { canteenId: routeCanteenId } = useParams();
@@ -172,10 +174,10 @@ export default function CanteenOverview() {
   // 1. Loading State
   if (isLoadingCanteen && !selectedCanteen) {
     return (
-      <div className="portal-content">
+      <div className="portal-content sqms-ops-page sqms-admin-page">
         <div className="loading-state">
           <div className="loading-spinner"></div>
-          <p className="loading-text">Loading canteen overview and metrics...</p>
+          <p className="loading-text">Loading overview...</p>
         </div>
       </div>
     );
@@ -184,7 +186,7 @@ export default function CanteenOverview() {
   // 2. Unauthorized or Error State
   if (error && !selectedCanteen) {
     return (
-      <div className="portal-content">
+      <div className="portal-content sqms-ops-page sqms-admin-page">
         <div className="error-banner">
           <div className="error-title">
             {unauthorizedCanteenId ? 'Unauthorized Canteen Access' : 'Canteen Unavailable'}
@@ -202,9 +204,9 @@ export default function CanteenOverview() {
 
   if (!selectedCanteen) {
     return (
-      <div className="portal-content">
+      <div className="portal-content sqms-ops-page sqms-admin-page">
         <div className="empty-state">
-          <p>Please select a canteen to view its overview.</p>
+          <p>Select a canteen to continue.</p>
         </div>
       </div>
     );
@@ -213,32 +215,35 @@ export default function CanteenOverview() {
   const canteenBase = `/admin/canteens/${selectedCanteen.id}`;
 
   return (
-    <div className="portal-content canteen-overview-page">
+    <div className="portal-content canteen-overview-page sqms-ops-page sqms-admin-page">
       {/* 1. Header & Quick Actions */}
-      <div className="portal-content-header flex justify-between items-start flex-wrap gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
+      <div className="portal-content-header canteen-overview-header">
+        <div className="canteen-overview-heading">
+          <div className="canteen-overview-title-row">
             <h2 className="portal-content-title text-2xl font-bold">{selectedCanteen.name}</h2>
             <span className="badge badge-subtle text-xs">Code: {selectedCanteen.code}</span>
             <span className={`status-pill ${selectedCanteen.is_active ? 'connected' : 'error'}`}>
               {selectedCanteen.is_active ? 'Active' : 'Deactivated'}
             </span>
           </div>
-          <p className="portal-content-subtitle text-sm text-muted">
-            {selectedCanteen.location || 'No physical location specified'} • Operating Hours:{' '}
+          <p className="portal-content-subtitle canteen-overview-subtitle">
+            {selectedCanteen.location || 'Location not set'} • Hours:{' '}
             {selectedCanteen.opening_time ? selectedCanteen.opening_time.slice(0, 5) : '00:00'} –{' '}
             {selectedCanteen.closing_time ? selectedCanteen.closing_time.slice(0, 5) : '23:59'}
           </p>
+          <span className="sqms-admin-date">
+            {new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}
+          </span>
         </div>
 
-        <div className="header-actions flex items-center gap-3">
+        <div className="header-actions canteen-overview-actions">
           <button
             onClick={refreshDashboardMetrics}
             disabled={isLoadingMetrics}
             className="btn btn-outline btn-sm flex items-center gap-1"
-            title="Refresh dashboard summary metrics"
+            title="Refresh overview"
           >
-            <span className={isLoadingMetrics ? 'animate-spin' : ''}>🔄</span>
+            <AppIcon name="refresh" size={15} className={isLoadingMetrics ? 'animate-spin' : ''} />
             {isLoadingMetrics ? 'Refreshing...' : 'Refresh Metrics'}
           </button>
 
@@ -256,9 +261,9 @@ export default function CanteenOverview() {
           ) : (
             <span
               className="badge badge-warning text-xs cursor-help"
-              title="Only users holding an active MANAGER assignment can modify canteen settings."
+              title="A canteen manager can edit these settings."
             >
-              🔒 View-Only (Requires Manager Role)
+                View-Only (Requires Manager Role)
             </span>
           )}
         </div>
@@ -284,12 +289,12 @@ export default function CanteenOverview() {
 
       {/* 2. Canteen Profile Edit Form (Toggled via Edit Button) */}
       {isEditing && (
-        <div className="canteen-edit-card mb-6 p-6 border rounded-lg bg-surface">
-          <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-            <span>⚙️</span> Edit Canteen Profile & Operational Settings
+        <div className="canteen-edit-card canteen-overview-edit">
+          <h3 className="canteen-overview-edit-title">
+            <AppIcon name="edit" size={18} /> Edit canteen
           </h3>
           <form onSubmit={handleFormSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="canteen-overview-form-grid">
               <div className="form-group">
                 <label className="form-label" htmlFor="name">
                   Canteen Name <span className="text-danger">*</span>
@@ -310,7 +315,7 @@ export default function CanteenOverview() {
 
               <div className="form-group">
                 <label className="form-label" htmlFor="code">
-                  Canteen Code <span className="text-muted text-xs">(Read-Only System Identifier)</span>
+                  Canteen code <span className="text-muted text-xs">(read-only)</span>
                 </label>
                 <input
                   id="code"
@@ -322,9 +327,9 @@ export default function CanteenOverview() {
                 />
               </div>
 
-              <div className="form-group md:col-span-2">
+              <div className="form-group canteen-overview-form-wide">
                 <label className="form-label" htmlFor="location">
-                  Location / Building Description
+                  Location
                 </label>
                 <input
                   id="location"
@@ -341,7 +346,7 @@ export default function CanteenOverview() {
 
               <div className="form-group">
                 <label className="form-label" htmlFor="opening_time">
-                  Opening Time (HH:MM)
+                  Opening time
                 </label>
                 <input
                   id="opening_time"
@@ -356,7 +361,7 @@ export default function CanteenOverview() {
 
               <div className="form-group">
                 <label className="form-label" htmlFor="closing_time">
-                  Closing Time (HH:MM)
+                  Closing time
                 </label>
                 <input
                   id="closing_time"
@@ -381,10 +386,9 @@ export default function CanteenOverview() {
                   className="checkbox-input mt-1"
                 />
                 <div>
-                  <span className="font-semibold block">Administrative Active Status</span>
+                  <span className="font-semibold block">Active</span>
                   <span className="text-xs text-muted block">
-                    When active, customers can discover this canteen and place orders. Unchecking deactivates
-                    customer visibility while preserving existing active sessions and historical reports.
+                    Customers can find active canteens and place orders.
                   </span>
                 </div>
               </label>
@@ -400,7 +404,7 @@ export default function CanteenOverview() {
                 Cancel
               </button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={isSubmitting}>
-                {isSubmitting ? 'Saving Changes...' : 'Save Canteen Settings'}
+                {isSubmitting ? 'Saving...' : 'Save changes'}
               </button>
             </div>
           </form>
@@ -408,12 +412,12 @@ export default function CanteenOverview() {
       )}
 
       {/* 3. Operational Summary Metric Cards (Task 7) */}
-      <div className="metrics-section mb-6">
-        <div className="metrics-header flex justify-between items-center mb-3">
-          <h3 className="section-title text-base font-bold">Operational Status & Snapshot Metrics</h3>
+      <div className="metrics-section canteen-overview-metrics">
+        <div className="metrics-header canteen-overview-section-header">
+          <h3 className="section-title">Canteen status</h3>
           {dashboardMetrics?.lastRefreshedAt && (
             <span className="text-xs text-muted">
-              Last Snapshot:{' '}
+              Last updated{' '}
               {new Date(dashboardMetrics.lastRefreshedAt).toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -423,14 +427,14 @@ export default function CanteenOverview() {
           )}
         </div>
 
-        <div className="portal-cards-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="portal-cards-grid canteen-overview-metric-grid">
           {/* Metric 1: Counters */}
           <div className="portal-card-box metric-card">
-            <div className="card-box-header flex justify-between items-center mb-1">
-              <span className="text-xs font-semibold text-muted uppercase tracking-wider">Counters</span>
-              <span className="metric-icon">🔢</span>
+            <div className="card-box-header canteen-overview-metric-header">
+              <span className="canteen-overview-metric-label">Counters</span>
+              <span className="metric-icon"><AppIcon name="counter" /></span>
             </div>
-            <div className="metric-value text-3xl font-extrabold mb-1">
+            <div className="metric-value canteen-overview-metric-value">
               {isLoadingMetrics ? (
                 <span className="text-muted text-lg">Loading...</span>
               ) : dashboardMetrics?.totalCounters !== null && dashboardMetrics?.totalCounters !== undefined ? (
@@ -439,11 +443,11 @@ export default function CanteenOverview() {
                 <span className="text-muted text-lg">Unavailable</span>
               )}
             </div>
-            <div className="metric-subtext text-xs text-muted flex items-center gap-1">
+            <div className="metric-subtext canteen-overview-metric-subtext">
               <span className="status-dot connected"></span>
               <span>
                 {dashboardMetrics?.activeCounters !== null && dashboardMetrics?.activeCounters !== undefined
-                  ? `${dashboardMetrics.activeCounters} active & open`
+                  ? `${dashboardMetrics.activeCounters} active`
                   : 'Status unavailable'}
               </span>
             </div>
@@ -451,11 +455,11 @@ export default function CanteenOverview() {
 
           {/* Metric 2: Service Sessions */}
           <div className="portal-card-box metric-card">
-            <div className="card-box-header flex justify-between items-center mb-1">
-              <span className="text-xs font-semibold text-muted uppercase tracking-wider">Active Sessions</span>
-              <span className="metric-icon">⏱️</span>
+            <div className="card-box-header canteen-overview-metric-header">
+              <span className="canteen-overview-metric-label">Active Sessions</span>
+              <span className="metric-icon"><AppIcon name="sessions" /></span>
             </div>
-            <div className="metric-value text-3xl font-extrabold mb-1">
+            <div className="metric-value canteen-overview-metric-value">
               {isLoadingMetrics ? (
                 <span className="text-muted text-lg">Loading...</span>
               ) : dashboardMetrics?.activeSessionsCount !== null && dashboardMetrics?.activeSessionsCount !== undefined ? (
@@ -464,18 +468,17 @@ export default function CanteenOverview() {
                 <span className="text-muted text-lg">Unavailable</span>
               )}
             </div>
-            <div className="metric-subtext text-xs text-muted flex items-center gap-1">
-              <span>Fulfilling tokens currently</span>
+            <div className="metric-subtext canteen-overview-metric-subtext">
             </div>
           </div>
 
           {/* Metric 3: Waiting Orders */}
           <div className="portal-card-box metric-card">
-            <div className="card-box-header flex justify-between items-center mb-1">
-              <span className="text-xs font-semibold text-muted uppercase tracking-wider">Waiting Orders</span>
-              <span className="metric-icon">👥</span>
+            <div className="card-box-header canteen-overview-metric-header">
+              <span className="canteen-overview-metric-label">Waiting Orders</span>
+              <span className="metric-icon"><AppIcon name="staff" /></span>
             </div>
-            <div className="metric-value text-3xl font-extrabold mb-1">
+            <div className="metric-value canteen-overview-metric-value">
               {isLoadingMetrics ? (
                 <span className="text-muted text-lg">Loading...</span>
               ) : dashboardMetrics?.totalWaitingOrders !== null && dashboardMetrics?.totalWaitingOrders !== undefined ? (
@@ -484,16 +487,15 @@ export default function CanteenOverview() {
                 <span className="text-muted text-lg">Unavailable</span>
               )}
             </div>
-            <div className="metric-subtext text-xs text-muted">Across all active counter queues</div>
           </div>
 
           {/* Metric 4: Menu Items */}
           <div className="portal-card-box metric-card">
-            <div className="card-box-header flex justify-between items-center mb-1">
-              <span className="text-xs font-semibold text-muted uppercase tracking-wider">Menu Items</span>
-              <span className="metric-icon">🍔</span>
+            <div className="card-box-header canteen-overview-metric-header">
+              <span className="canteen-overview-metric-label">Menu Items</span>
+              <span className="metric-icon"><AppIcon name="food" /></span>
             </div>
-            <div className="metric-value text-3xl font-extrabold mb-1">
+            <div className="metric-value canteen-overview-metric-value">
               {isLoadingMetrics ? (
                 <span className="text-muted text-lg">Loading...</span>
               ) : dashboardMetrics?.totalMenuItems !== null && dashboardMetrics?.totalMenuItems !== undefined ? (
@@ -502,7 +504,7 @@ export default function CanteenOverview() {
                 <span className="text-muted text-lg">Unavailable</span>
               )}
             </div>
-            <div className="metric-subtext text-xs text-muted flex items-center gap-1">
+            <div className="metric-subtext canteen-overview-metric-subtext">
               <span>
                 {dashboardMetrics?.availableMenuItems !== null && dashboardMetrics?.availableMenuItems !== undefined
                   ? `${dashboardMetrics.availableMenuItems} marked available`
@@ -513,12 +515,12 @@ export default function CanteenOverview() {
         </div>
 
         {/* Secondary Metric Bar */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+        <div className="canteen-overview-resource-grid">
           {/* Menu Categories */}
-          <div className="portal-card-box p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-muted uppercase font-semibold">Menu Categories</div>
-              <div className="text-xl font-bold mt-1">
+          <div className="portal-card-box canteen-overview-resource-card">
+            <div className="canteen-overview-resource-content">
+              <div className="canteen-overview-resource-label">Menu Categories</div>
+              <div className="canteen-overview-resource-value">
                 {isLoadingMetrics
                   ? '...'
                   : dashboardMetrics?.totalCategories !== null && dashboardMetrics?.totalCategories !== undefined
@@ -527,15 +529,15 @@ export default function CanteenOverview() {
               </div>
             </div>
             <Link to={`${canteenBase}/categories`} className="btn btn-outline btn-xs">
-              View Categories &rarr;
+              View Categories
             </Link>
           </div>
 
           {/* Staff Roster */}
-          <div className="portal-card-box p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-muted uppercase font-semibold">Staff Assigned</div>
-              <div className="text-xl font-bold mt-1">
+          <div className="portal-card-box canteen-overview-resource-card">
+            <div className="canteen-overview-resource-content">
+              <div className="canteen-overview-resource-label">Staff Assigned</div>
+              <div className="canteen-overview-resource-value">
                 {isLoadingMetrics ? (
                   '...'
                 ) : dashboardMetrics?.errors?.staff ? (
@@ -548,68 +550,68 @@ export default function CanteenOverview() {
               </div>
             </div>
             <Link to={`${canteenBase}/staff`} className="btn btn-outline btn-xs">
-              Manage Staff &rarr;
+              Manage Staff
             </Link>
           </div>
         </div>
       </div>
 
       {/* 4. Quick Action & Module Navigation Cards */}
-      <div className="quick-nav-section mb-6">
-        <h3 className="section-title text-base font-bold mb-3">Management Domains</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <Link to={`${canteenBase}/counters`} className="portal-card-box hover:border-primary transition p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-2xl">🔢</span>
+      <div className="quick-nav-section canteen-overview-section">
+        <h3 className="section-title">Management Domains</h3>
+        <div className="canteen-overview-management-grid">
+          <Link to={`${canteenBase}/counters`} className="portal-card-box canteen-overview-management-card">
+            <div className="canteen-overview-management-heading">
+              <AppIcon name="counter" size={23} className="text-primary" />
               <h4 className="font-bold">Counter Management</h4>
             </div>
-            <p className="text-xs text-muted mb-3">
-              Configure counter sequence numbers, assign fulfillment zones, and monitor counter statuses.
+            <p className="canteen-overview-management-copy">
+              Manage counters, menu items, staff and sessions.
             </p>
-            <span className="text-xs text-primary font-semibold">Open Counters &rarr;</span>
+            <span className="text-xs text-primary font-semibold">Open Counters </span>
           </Link>
 
-          <Link to={`${canteenBase}/menu`} className="portal-card-box hover:border-primary transition p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-2xl">🍔</span>
+          <Link to={`${canteenBase}/menu`} className="portal-card-box canteen-overview-management-card">
+            <div className="canteen-overview-management-heading">
+              <AppIcon name="food" size={23} className="text-primary" />
               <h4 className="font-bold">Menu & Food Items</h4>
             </div>
-            <p className="text-xs text-muted mb-3">
+            <p className="canteen-overview-management-copy">
               Manage catalog items, update monetary pricing, and toggle real-time food availability.
             </p>
-            <span className="text-xs text-primary font-semibold">Open Menu Catalog &rarr;</span>
+            <span className="text-xs text-primary font-semibold">Open Menu Catalog </span>
           </Link>
 
-          <Link to={`${canteenBase}/sessions`} className="portal-card-box hover:border-primary transition p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-2xl">⏱️</span>
+          <Link to={`${canteenBase}/sessions`} className="portal-card-box canteen-overview-management-card">
+            <div className="canteen-overview-management-heading">
+              <AppIcon name="sessions" size={23} className="text-primary" />
               <h4 className="font-bold">Service Sessions</h4>
             </div>
-            <p className="text-xs text-muted mb-3">
+            <p className="canteen-overview-management-copy">
               Start daily service sessions for counters, initialize queue token sequences, or close sessions.
             </p>
-            <span className="text-xs text-primary font-semibold">Open Session Manager &rarr;</span>
+            <span className="text-xs text-primary font-semibold">Open Session Manager </span>
           </Link>
         </div>
       </div>
 
       {/* 5. Canteen Details Inspection Card (Task 8 Read-Only Section) */}
-      <div className="portal-card-box p-6 mb-6">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-base font-bold flex items-center gap-2">
-            <span>ℹ️</span> Canteen Administrative Records
+      <div className="portal-card-box canteen-overview-records-card">
+        <div className="canteen-overview-records-header">
+          <h3>
+            <AppIcon name="info" size={18} /> Canteen details
           </h3>
-          <span className="text-xs text-muted">ID: #{selectedCanteen.id}</span>
+          <span className="text-xs text-muted">ID: {selectedCanteen.id}</span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+        <div className="canteen-overview-records-grid">
           <div>
             <span className="text-xs text-muted block">Canteen Code</span>
             <span className="font-mono font-bold text-base">{selectedCanteen.code}</span>
           </div>
 
           <div>
-            <span className="text-xs text-muted block">Physical Campus Location</span>
+            <span className="text-xs text-muted block">Location</span>
             <span>{selectedCanteen.location || 'Not specified'}</span>
           </div>
 
@@ -641,27 +643,28 @@ export default function CanteenOverview() {
 
       {/* 6. Deactivation Safety Confirmation Modal (Task 8 Confirmation Requirement) */}
       {showDeactivateModal && (
-        <div className="modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
-          <div className="modal-card bg-surface border rounded-xl max-w-md w-full p-6 shadow-2xl">
-            <div className="modal-header flex items-center gap-2 text-danger mb-3">
-              <span className="text-2xl">⚠️</span>
-              <h3 className="text-lg font-bold">Confirm Canteen Deactivation</h3>
+        <ModalShell size="standard" onClose={() => { setShowDeactivateModal(false); setFormData((prev) => ({ ...prev, is_active: true })); }} disableDismiss={isSubmitting} ariaLabelledBy="deactivate-canteen-title">
+            <div className="modal-header flex items-center gap-2 text-danger">
+              <AppIcon name="alert" size={24} />
+              <h3 id="deactivate-canteen-title" className="text-lg font-bold">Confirm Canteen Deactivation</h3>
             </div>
 
-            <p className="text-sm text-muted mb-4">
+          <div className="modal-body space-y-4">
+            <p className="text-sm text-muted">
               You are about to deactivate <strong>{selectedCanteen.name}</strong>.
             </p>
 
-            <div className="alert alert-warning text-xs mb-4 space-y-1">
+            <div className="alert alert-warning text-xs space-y-1">
               <p>
-                <strong>Operational Effects:</strong>
+                <strong>What changes:</strong>
               </p>
               <ul className="list-disc pl-4 space-y-1">
-                <li>Customers will immediately be unable to discover this canteen or place new orders.</li>
-                <li>Existing active counter sessions and already-placed orders remain active: kitchen staff can advance statuses (In Preparation, Ready, Completed) and serve tokens. Customers can track existing orders.</li>
-                <li>Administrators retain full management access and can reactivate this canteen at any time.</li>
+                <li>Customers cannot find this canteen or place new orders.</li>
+                <li>Staff can finish existing orders. Customers can still track them.</li>
+                <li>You can reactivate the canteen at any time.</li>
               </ul>
             </div>
+          </div>
 
             <div className="modal-actions flex justify-end gap-3">
               <button
@@ -684,8 +687,7 @@ export default function CanteenOverview() {
                 {isSubmitting ? 'Deactivating...' : 'Confirm Deactivation'}
               </button>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

@@ -11,7 +11,7 @@
 import React from 'react';
 import { Navigate, useLocation, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { getRoleDefaultPath } from '../utils/authUtils.js';
+import { getPostLoginPath } from '../utils/authUtils.js';
 
 export default function GuestRoute({ children }) {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -29,7 +29,8 @@ export default function GuestRoute({ children }) {
   if (isAuthenticated && user) {
     // If the user had a previous target in navigation state, prefer it if sensible,
     // otherwise send to their primary role portal.
-    const destination = location.state?.from?.pathname || getRoleDefaultPath(user.role);
+    const intendedDestination = location.state?.from?.pathname;
+    const destination = getPostLoginPath(user.role, intendedDestination);
     return <Navigate to={destination} replace />;
   }
 

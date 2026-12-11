@@ -14,6 +14,8 @@ export default function SuperAdminUsers() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [createDraft, setCreateDraft] = useState({ full_name: '', email: '', password: '', role: 'STAFF' });
 
   const load = useCallback(async (signal) => {
     if (!token) return;
@@ -58,30 +60,73 @@ export default function SuperAdminUsers() {
     }
   };
 
+  const createUser = async (event) => {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+    setCreating(true);
+    try {
+      const created = await superAdminService.createGlobalUser(createDraft, token);
+      setCreateDraft({ full_name: '', email: '', password: '', role: 'STAFF' });
+      setNotice(`Created ${created.email} as ${created.role.replaceAll('_', ' ')}. Share the password securely with the account holder.`);
+      setRefreshKey((current) => current + 1);
+    } catch (err) {
+      setError(err.message || 'Unable to create account.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const pages = result ? Math.max(1, Math.ceil(result.total / result.size)) : 1;
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-ops-page sqms-super-admin-page">
       <div className="portal-content-header">
         <div>
           <h2 className="portal-content-title">Global users</h2>
-          <p className="portal-content-subtitle">Search accounts and manage their existing role and active status.</p>
+          <p className="portal-content-subtitle">Search users and manage roles.</p>
         </div>
       </div>
 
-      <form onSubmit={applyFilters} className="portal-card-box p-4 mb-4 flex flex-wrap gap-3 items-end">
-        <label className="flex flex-col gap-1">
+      <section className="portal-card-box p-4 mb-4" aria-labelledby="create-global-user-title">
+        <h3 id="create-global-user-title" className="card-box-title mb-3">Create account</h3>
+        <form onSubmit={createUser} className="global-user-create-form flex flex-wrap gap-3 items-end">
+          <label className="flex flex-col gap-1">
+            <span>Full name</span>
+            <input required maxLength={150} autoComplete="name" value={createDraft.full_name} onChange={(event) => setCreateDraft({ ...createDraft, full_name: event.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span>Email</span>
+            <input required type="email" autoComplete="email" value={createDraft.email} onChange={(event) => setCreateDraft({ ...createDraft, email: event.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span>Initial password</span>
+            <input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={createDraft.password} onChange={(event) => setCreateDraft({ ...createDraft, password: event.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span>Role</span>
+            <select value={createDraft.role} onChange={(event) => setCreateDraft({ ...createDraft, role: event.target.value })}>
+              {ROLES.map((role) => <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>)}
+            </select>
+          </label>
+          <button className="btn btn-primary" type="submit" disabled={creating}>{creating ? 'Creating…' : 'Create account'}</button>
+        </form>
+        <p className="text-sm text-muted mt-3">The password is shown once. Share it securely.</p>
+      </section>
+
+      <form onSubmit={applyFilters} className="portal-card-box global-user-filter-toolbar" aria-label="Filter global user accounts">
+        <label className="global-user-filter-search">
           <span>Search name or email</span>
-          <input value={draft.search} onChange={(event) => setDraft({ ...draft, search: event.target.value })} maxLength={100} />
+          <input type="search" value={draft.search} onChange={(event) => setDraft({ ...draft, search: event.target.value })} maxLength={100} />
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="global-user-filter-field">
           <span>Role</span>
           <select value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value })}>
             <option value="">All roles</option>
             {ROLES.map((role) => <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>)}
           </select>
         </label>
-        <label className="flex flex-col gap-1">
+        <label className="global-user-filter-field">
           <span>Account status</span>
           <select value={draft.isActive} onChange={(event) => setDraft({ ...draft, isActive: event.target.value })}>
             <option value="">All statuses</option>
@@ -89,7 +134,7 @@ export default function SuperAdminUsers() {
             <option value="false">Inactive</option>
           </select>
         </label>
-        <button className="btn btn-primary" type="submit">Apply filters</button>
+        <button className="btn btn-primary global-user-filter-submit" type="submit">Apply filters</button>
       </form>
 
       {error && <p role="alert" className="portal-card-box">{error}</p>}
@@ -119,7 +164,7 @@ export default function SuperAdminUsers() {
                     <td>{user.is_active ? 'Active' : 'Inactive'}</td>
                     <td>{new Date(user.created_at).toLocaleDateString()}</td>
                     <td>
-                      <button type="button" className="btn btn-outline btn-sm" onClick={() => mutate(user, 'status', !user.is_active)}>
+                      <button type="button" className={`btn btn-sm ${user.is_active ? 'btn-danger' : 'btn-outline'}`} onClick={() => mutate(user, 'status', !user.is_active)}>
                         {user.is_active ? 'Deactivate' : 'Activate'}
                       </button>
                     </td>

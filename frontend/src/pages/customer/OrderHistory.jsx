@@ -125,14 +125,14 @@ export default function OrderHistory() {
   const getStatusBadge = (status) => {
     switch (status) {
       case 'READY_FOR_PICKUP':
-        return <span className="status-pill healthy">🔔 Ready for Pickup</span>;
+        return <span className="status-pill healthy">  Ready for Pickup</span>;
       case 'IN_PREPARATION':
         return (
           <span
             className="status-pill"
             style={{ backgroundColor: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.4)' }}
           >
-            🍳 Preparing
+              Preparing
           </span>
         );
       case 'PLACED':
@@ -140,9 +140,9 @@ export default function OrderHistory() {
         return (
           <span
             className="status-pill checking"
-            style={{ backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' }}
+            style={{ backgroundColor: 'var(--sqms-info-bg)', border: '1px solid var(--sqms-info-border)', color: 'var(--sqms-info-text)' }}
           >
-            ⏳ In Queue
+              In Queue
           </span>
         );
       case 'COMPLETED':
@@ -169,7 +169,7 @@ export default function OrderHistory() {
   };
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-customer-page sqms-history-page">
       {/* Top Toolbar */}
       <div className="discovery-toolbar">
         <div>
@@ -182,7 +182,7 @@ export default function OrderHistory() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          {/* WebSocket Status Indicator */}
+          {/* Live update status */}
           <div className={`ws-status-badge ${connectionStatus}`}>
             <span
               className={`ws-dot ${
@@ -195,10 +195,10 @@ export default function OrderHistory() {
             ></span>
             <span>
               {connectionStatus === WS_STATUS.CONNECTED
-                ? 'Live Updates Connected'
+                ? 'Live updates'
                 : connectionStatus === WS_STATUS.RECONNECTING
-                ? 'Reconnecting Live...'
-                : 'Live Updates Paused'}
+                ? 'Reconnecting'
+                : 'Updates paused'}
             </span>
           </div>
 
@@ -214,11 +214,12 @@ export default function OrderHistory() {
       </div>
 
       {/* Filter Tabs */}
-      <div className="category-filter-bar">
+      <div className="category-filter-bar" role="group" aria-label="Filter orders by status">
         {FILTER_OPTIONS.map((f) => (
           <button
             key={f.id}
             type="button"
+            aria-pressed={selectedFilter === f.id}
             className={`category-pill-btn ${selectedFilter === f.id ? 'active' : ''}`}
             onClick={() => {
               setSelectedFilter(f.id);
@@ -234,14 +235,14 @@ export default function OrderHistory() {
       {isLoading && (
         <div className="state-container">
           <div className="loading-spinner"></div>
-          <p className="state-desc">Loading your orders and queue tokens...</p>
+          <p className="state-desc">Loading orders...</p>
         </div>
       )}
 
       {/* Error State */}
       {!isLoading && errorMessage && (
         <div className="state-container">
-          <span className="state-icon">⚠️</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Unable to Load Orders</h4>
           <p className="state-desc">{errorMessage}</p>
           <button
@@ -249,7 +250,7 @@ export default function OrderHistory() {
             className="btn btn-primary btn-sm"
             onClick={() => fetchOrders()}
           >
-            Retry Connection
+            Retry
           </button>
         </div>
       )}
@@ -257,9 +258,9 @@ export default function OrderHistory() {
       {/* Empty State */}
       {!isLoading && !errorMessage && displayedOrders.length === 0 && (
         <div className="state-container">
-          <span className="state-icon">📋</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">
-            {selectedFilter !== 'ALL' ? 'No Orders Found for this Filter' : 'No Orders Yet'}
+            {selectedFilter !== 'ALL' ? 'No orders found' : 'No orders yet'}
           </h4>
           <p className="state-desc">
             {selectedFilter !== 'ALL'
@@ -276,7 +277,7 @@ export default function OrderHistory() {
             </button>
           ) : (
             <Link to="/customer" className="btn btn-primary btn-sm">
-              Explore Canteens &rarr;
+              Explore Canteens
             </Link>
           )}
         </div>
@@ -317,7 +318,7 @@ export default function OrderHistory() {
                       {getStatusBadge(order.status)}
                     </div>
                     <div className="order-card-meta">
-                      Placed on {formattedDate} &bull; Session #{order.session_id}
+                      Placed on {formattedDate} &bull; Session {order.session_id}
                     </div>
                   </div>
 
@@ -325,7 +326,7 @@ export default function OrderHistory() {
                     <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)' }}>
                       Token
                     </span>
-                    <span>#{order.token_number}</span>
+                    <span>{order.token_number}</span>
                   </div>
                 </div>
 
@@ -354,12 +355,12 @@ export default function OrderHistory() {
                 <div className="order-card-footer">
                   <span className="text-xs text-muted">
                     {order.status === 'READY_FOR_PICKUP'
-                      ? '🔔 Ready for pickup at the fulfillment counter'
+                      ? '  Pickup at the counter'
                       : order.status === 'IN_PREPARATION'
-                      ? '🍳 Food is currently being prepared in the kitchen'
+                      ? '  Preparing'
                       : order.status === 'PLACED' || order.status === 'PENDING'
-                      ? '⏳ Active in queue — awaiting preparation'
-                      : 'Order record finalized'}
+                      ? '  Active in queue — awaiting preparation'
+                      : 'Order complete'}
                   </span>
 
                   <button
@@ -367,7 +368,7 @@ export default function OrderHistory() {
                     className="btn btn-primary btn-sm"
                     onClick={() => navigate(`/customer/orders/${order.id}`, { state: { order } })}
                   >
-                    Track Live Queue &amp; Order &rarr;
+                    Track Live Queue &amp; Order
                   </button>
                 </div>
               </div>
@@ -403,7 +404,7 @@ export default function OrderHistory() {
                 onClick={() => setPage((p) => Math.min(pages, p + 1))}
                 disabled={page >= pages || isLoading}
               >
-                Next Page &rarr;
+                Next Page
               </button>
             </div>
           )}

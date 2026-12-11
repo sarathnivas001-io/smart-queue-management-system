@@ -21,6 +21,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useCart } from '../../hooks/useCart.js';
 import { canteenService } from '../../services/canteenService.js';
 import { menuService } from '../../services/menuService.js';
+import counterDisplayName from '../../utils/counterDisplayName.js';
 
 export default function MenuItemDetail() {
   const { canteenId, counterId, itemId } = useParams();
@@ -83,7 +84,7 @@ export default function MenuItemDetail() {
       if (err.name === 'AbortError') return;
       if (err.status === 404) {
         setIsNotFound(true);
-        setErrorMessage('This food item was not found or is currently unavailable.');
+        setErrorMessage('This item is unavailable.');
       } else {
         setErrorMessage(err.message || 'Failed to load food item details.');
       }
@@ -168,7 +169,7 @@ export default function MenuItemDetail() {
     : '—';
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-customer-page sqms-item-detail-page">
       {/* Top Navigation & Breadcrumbs */}
       <div className="discovery-toolbar">
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -176,7 +177,7 @@ export default function MenuItemDetail() {
             to={`/customer/canteens/${canteenId}/counters/${counterId}/menu`}
             className="btn btn-subtle btn-sm"
           >
-            &larr; Back to {counter?.name || 'Counter'} Menu
+            &larr; Back to menu
           </Link>
           <Link
             to={`/customer/canteens/${canteenId}`}
@@ -189,7 +190,7 @@ export default function MenuItemDetail() {
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
           {totalItems > 0 && (
             <Link to="/customer/cart" className="btn btn-primary btn-sm">
-              🛒 View Cart ({totalItems})
+                View Cart ({totalItems})
             </Link>
           )}
           <button
@@ -206,15 +207,15 @@ export default function MenuItemDetail() {
       {scopeConflict && (
         <div className="scope-mismatch-banner" role="alert">
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-            <span style={{ fontSize: '1.25rem' }}>⚠️</span>
+            <span style={{ fontSize: '1.25rem' }}> </span>
             <div style={{ flex: 1 }}>
               <strong style={{ display: 'block', marginBottom: '0.25rem' }}>
                 Cart contains items from another counter or canteen
               </strong>
               <p style={{ margin: 0, fontSize: '0.875rem' }}>
-                Your cart currently contains items from{' '}
+                Your cart has items from{' '}
                 <strong>{scopeConflict.currentScope?.canteenName || 'another canteen'}</strong> &bull;{' '}
-                <strong>Counter #{scopeConflict.currentScope?.counterNumber || ''}</strong>.
+                <strong>Counter {scopeConflict.currentScope?.counterNumber || ''}</strong>.
                 Orders can only be placed from a single counter and active session at a time.
               </p>
               <div className="scope-mismatch-actions">
@@ -250,7 +251,7 @@ export default function MenuItemDetail() {
           }}
         >
           <span>
-            ✅ <strong>Added to Cart!</strong> ({quantity} &times; {item?.name})
+              <strong>Added to Cart!</strong> ({quantity} &times; {item?.name})
           </span>
           <Link
             to="/customer/cart"
@@ -262,7 +263,7 @@ export default function MenuItemDetail() {
               padding: '0.25rem 0.75rem',
             }}
           >
-            Go to Cart &rarr;
+            Go to Cart
           </Link>
         </div>
       )}
@@ -271,15 +272,15 @@ export default function MenuItemDetail() {
       {isLoading && (
         <div className="state-container">
           <div className="loading-spinner"></div>
-          <p className="state-desc">Loading food item details...</p>
+          <p className="state-desc">Loading item...</p>
         </div>
       )}
 
       {/* 404 Not Found State */}
       {!isLoading && isNotFound && (
         <div className="state-container">
-          <span className="state-icon">🍽️</span>
-          <h4 className="state-title">Item Not Found or Unavailable</h4>
+          <span className="state-icon"> </span>
+          <h4 className="state-title">Item unavailable</h4>
           <p className="state-desc">
             The requested food item does not exist or has been marked unavailable by canteen staff.
           </p>
@@ -295,7 +296,7 @@ export default function MenuItemDetail() {
       {/* Error State with Retry */}
       {!isLoading && !isNotFound && errorMessage && (
         <div className="state-container">
-          <span className="state-icon">⚠️</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Unable to Load Food Item</h4>
           <p className="state-desc">{errorMessage}</p>
           <button
@@ -314,15 +315,22 @@ export default function MenuItemDetail() {
             {/* Left Media Column */}
             <div className="item-detail-media">
               {item.image_url ? (
+                <>
                 <img
                   src={item.image_url}
                   alt={item.name}
+                  loading="eager"
+                  decoding="async"
                   onError={(e) => {
-                    e.currentTarget.style.display = 'none';
+                    e.currentTarget.hidden = true;
+                    const fallback = e.currentTarget.nextElementSibling;
+                    if (fallback) fallback.hidden = false;
                   }}
                 />
+                <span className="item-detail-placeholder" hidden aria-hidden="true">◉</span>
+                </>
               ) : (
-                <span className="item-detail-placeholder">🍛</span>
+                <span className="item-detail-placeholder"> </span>
               )}
             </div>
 
@@ -345,9 +353,9 @@ export default function MenuItemDetail() {
                     {currentCartEntry && (
                       <span
                         className="status-pill healthy"
-                        style={{ backgroundColor: 'rgba(56, 189, 248, 0.2)', color: '#38bdf8' }}
+                        style={{ backgroundColor: 'var(--sqms-info-bg)', border: '1px solid var(--sqms-info-border)', color: 'var(--sqms-info-text)' }}
                       >
-                        🛒 {currentCartEntry.quantity} in Cart
+                          {currentCartEntry.quantity} in Cart
                       </span>
                     )}
                   </div>
@@ -364,12 +372,11 @@ export default function MenuItemDetail() {
               >
                 {isCounterAcceptingOrders ? (
                   <span>
-                    🟢 <strong>Counter is accepting orders</strong> for live queue service.
+                    Orders are open at this counter.
                   </span>
                 ) : (
                   <span>
-                    ⚠️ <strong>Counter is currently closed for ordering.</strong> You may browse
-                    preparation details below, but orders cannot be placed at this time.
+                    Orders are closed at this counter. You can still view this item.
                   </span>
                 )}
               </div>
@@ -387,10 +394,10 @@ export default function MenuItemDetail() {
               {/* Meta Specifications Grid */}
               <div className="item-detail-meta-box">
                 <div className="item-meta-entry">
-                  <span className="item-meta-label">Fulfillment Counter</span>
+                  <span className="item-meta-label">Counter</span>
                   <span className="item-meta-val">
-                    Counter #{counter?.counter_number || counterId} &bull;{' '}
-                    {counter?.name || 'Main Counter'}
+                    Counter {counter?.counter_number || counterId} &bull;{' '}
+                    {counterDisplayName(counter) || counter?.name || 'Main Counter'}
                   </span>
                 </div>
 
@@ -412,7 +419,7 @@ export default function MenuItemDetail() {
 
                 <div className="item-meta-entry">
                   <span className="item-meta-label">Item Catalog ID</span>
-                  <span className="item-meta-val">#{item.id}</span>
+                  <span className="item-meta-val">{item.id}</span>
                 </div>
               </div>
 
@@ -450,6 +457,7 @@ export default function MenuItemDetail() {
                         className="btn-quantity"
                         onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                         disabled={quantity <= 1 || !item.is_available || !isCounterAcceptingOrders}
+                        aria-label="Decrease quantity"
                       >
                         -
                       </button>
@@ -459,6 +467,7 @@ export default function MenuItemDetail() {
                         className="btn-quantity"
                         onClick={() => setQuantity((q) => Math.min(100, q + 1))}
                         disabled={quantity >= 100 || !item.is_available || !isCounterAcceptingOrders}
+                        aria-label="Increase quantity"
                       >
                         +
                       </button>
@@ -488,7 +497,7 @@ export default function MenuItemDetail() {
                     id="item-notes"
                     type="text"
                     className="cart-item-notes-input"
-                    placeholder="e.g., Less spicy, no onion, extra sauce..."
+                    placeholder="Special instructions..."
                     maxLength={255}
                     value={itemNotes}
                     onChange={(e) => setItemNotes(e.target.value)}

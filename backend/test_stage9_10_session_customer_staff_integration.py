@@ -11,7 +11,7 @@ Verifies Task 30:
 7. Successful closure after all orders reach terminal status (COMPLETED).
 8. Customer historical order retrieval after closure (retains item snapshot and unit price).
 9. Staff historical order access for closed session.
-10. Rejection of new orders into closed session (HTTP 404).
+10. Rejection of new orders into an existing closed session (HTTP 409).
 11. Starting a subsequent session on the same counter (HTTP 201).
 12. Independent token numbering in subsequent session (starts fresh at 0; next order gets token 1).
 13. Preservation of previous session history and token counters.
@@ -276,7 +276,7 @@ async def run_integration_suite():
             token=t_cust,
             headers={"Idempotency-Key": f"post_close_{ts}"},
         )
-        assert_test(c in (400, 404), f"New order into closed session rejected with HTTP {c}")
+        assert_test(c == 409, f"New order into existing closed session returns HTTP 409 (got {c})")
 
         # ======================================================================
         # Phase 5: Subsequent Session & Fresh Token Sequence

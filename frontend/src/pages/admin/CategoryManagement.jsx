@@ -19,6 +19,7 @@ import { menuService } from '../../services/menuService.js';
 import { fetchAllPages } from '../../services/paginationUtils.js';
 import CreateCategoryModal from '../../components/admin/CreateCategoryModal.jsx';
 import EditCategoryModal from '../../components/admin/EditCategoryModal.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
 
 export default function CategoryManagement() {
   const { canteenId: routeCanteenId } = useParams();
@@ -208,12 +209,12 @@ export default function CategoryManagement() {
   const activeCanteenId = routeCanteenId ? Number(routeCanteenId) : selectedCanteenId;
 
   return (
-    <div className="portal-content category-management-page space-y-6">
+    <div className="portal-content category-management-page space-y-6 sqms-ops-page sqms-admin-page">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-base-200">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-2xl">📁</span>
+            <AppIcon name="categories" size={22} className="text-primary" />
             <h1 className="text-2xl font-bold tracking-tight">Category Management</h1>
           </div>
           <p className="text-sm text-muted mt-1">
@@ -235,7 +236,7 @@ export default function CategoryManagement() {
             disabled={isRefreshing || isLoading}
             title="Refresh categories list"
           >
-            🔄 Refresh
+              Refresh
           </button>
 
           {canManageCanteen && (
@@ -245,7 +246,7 @@ export default function CategoryManagement() {
               className="btn btn-primary btn-sm"
               disabled={isLoading}
             >
-              ➕ Add Category
+                Add Category
             </button>
           )}
         </div>
@@ -273,12 +274,11 @@ export default function CategoryManagement() {
       {!canManageCanteen && !isLoading && (
         <div className="alert alert-info text-sm p-4 rounded-lg border border-info/30 bg-info/10">
           <div className="flex items-start gap-2">
-            <span className="text-lg">ℹ️</span>
+            <AppIcon name="info" size={18} className="text-primary" />
             <div>
-              <span className="font-semibold block">Read-Only Category Overview</span>
+              <span className="font-semibold block">View only</span>
               <p className="text-xs text-muted mt-0.5">
-                Canteen-wide Manager privileges are required to create, reorder, edit, or deactivate categories.
-                Your current operational assignment allows read-only visibility.
+                Only canteen managers can change categories. You can still view them.
               </p>
             </div>
           </div>
@@ -287,28 +287,27 @@ export default function CategoryManagement() {
 
       {/* Summary Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="card bg-base-100 shadow-sm border border-base-200 p-4 rounded-xl">
+        <div className="portal-card-box category-summary-card">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted">Total Categories</div>
           <div className="text-2xl font-bold mt-1 text-primary">
             {isLoading ? '...' : metrics.total}
           </div>
-          <div className="text-xs text-muted mt-1">Configured for this canteen</div>
         </div>
 
-        <div className="card bg-base-100 shadow-sm border border-base-200 p-4 rounded-xl">
+        <div className="portal-card-box category-summary-card">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted">Active Categories</div>
           <div className="text-2xl font-bold mt-1 text-success">
             {isLoading ? '...' : metrics.active}
           </div>
-          <div className="text-xs text-muted mt-1">Visible to customer menu browsing</div>
+          <div className="text-xs text-muted mt-1">Visible to customers</div>
         </div>
 
-        <div className="card bg-base-100 shadow-sm border border-base-200 p-4 rounded-xl">
+        <div className="portal-card-box category-summary-card">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted">Inactive Categories</div>
           <div className="text-2xl font-bold mt-1 text-neutral">
             {isLoading ? '...' : metrics.inactive}
           </div>
-          <div className="text-xs text-muted mt-1">Hidden from customer discovery</div>
+          <div className="text-xs text-muted mt-1">Hidden from customers</div>
         </div>
       </div>
 
@@ -320,11 +319,11 @@ export default function CategoryManagement() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search category name or ID..."
+              placeholder="Search categories..."
               className="input input-sm input-bordered w-full pl-8"
               disabled={isLoading}
             />
-            <span className="absolute left-2.5 top-2 text-xs text-muted">🔍</span>
+            <AppIcon name="search" size={15} className="absolute left-2.5 top-2 text-muted" />
             {searchQuery && (
               <button
                 type="button"
@@ -398,10 +397,10 @@ export default function CategoryManagement() {
           </div>
         ) : filteredCategories.length === 0 ? (
           <div className="p-12 text-center text-muted">
-            <span className="text-4xl block mb-2">📁</span>
+            <AppIcon name="categories" size={34} className="block mb-2 text-muted" />
             {categories.length === 0 ? (
               <>
-                <h4 className="font-bold text-base text-base-content">No Categories Configured</h4>
+                <h4 className="font-bold text-base text-base-content">No categories yet</h4>
                 <p className="text-sm mt-1 max-w-sm mx-auto">
                   This canteen does not have any menu categories configured yet.
                 </p>
@@ -411,14 +410,14 @@ export default function CategoryManagement() {
                     onClick={() => setIsCreateModalOpen(true)}
                     className="btn btn-primary btn-sm mt-4"
                   >
-                    ➕ Create First Category
+                      Create First Category
                   </button>
                 )}
               </>
             ) : (
               <>
-                <h4 className="font-bold text-base text-base-content">No Matching Categories</h4>
-                <p className="text-sm mt-1">No categories match your search and filter criteria.</p>
+                <h4 className="font-bold text-base text-base-content">No categories found</h4>
+                <p className="text-sm mt-1">Try another search or filter.</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -450,7 +449,7 @@ export default function CategoryManagement() {
                     {/* Display Order */}
                     <td className="text-center font-mono font-bold text-primary">
                       <span className="badge badge-sm badge-ghost font-mono">
-                        #{cat.display_order}
+                        {cat.display_order}
                       </span>
                     </td>
 
@@ -496,7 +495,7 @@ export default function CategoryManagement() {
                             className="btn btn-ghost btn-xs"
                             title="Edit Category Details"
                           >
-                            ✏️ Edit
+                              Edit
                           </button>
                           <button
                             type="button"

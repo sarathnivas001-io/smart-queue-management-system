@@ -30,6 +30,14 @@ from redis.exceptions import ConnectionError as RedisConnectionError, RedisError
 
 from app.core.config import settings
 from app.core.websocket import connection_manager
+from app.observability.metrics import (
+    REDIS_PUBLICATION_FAILURES,
+    REDIS_RECONNECTS,
+    record_redis_error,
+    record_redis_unavailable,
+    set_redis_state,
+)
+from app.observability.redis import observe_redis_operation
 
 logger = logging.getLogger(__name__)
 
@@ -187,28 +195,28 @@ class RedisManager:
                         socket_connect_timeout=2.0,
                     )
                 except Exception as exc:
-                    logger.warning(
-                        "Failed to construct Redis client from URL %s: %s",
-                        _mask_redis_url(self._url),
-                        exc,
-                    )
+                    record_redis_error("ping", exc)
+                    logger.warning("Failed to construct Redis client", extra={"exception_type": type(exc).__name__})
                     self._is_connected = False
+                    set_redis_state(False, False)
                     if start_listener:
                         await self._start_listener_locked()
                     return False
 
             # Ping to verify initial connectivity
             try:
-                await self._client.ping()
+                async with observe_redis_operation("ping"):
+                    await self._client.ping()
                 self._is_connected = True
-                logger.info("Connected to Redis successfully (%s)", _mask_redis_url(self._url))
+                set_redis_state(True, False)
+                logger.info("Connected to Redis successfully")
             except Exception as exc:
                 logger.warning(
-                    "Redis ping failed at %s: %s. Distributed broadcasting degraded; local fallback active.",
-                    _mask_redis_url(self._url),
-                    exc,
+                    "Redis ping failed. Distributed broadcasting degraded; local fallback active.",
+                    extra={"exception_type": type(exc).__name__},
                 )
                 self._is_connected = False
+                set_redis_state(False, False)
 
             # Start background listener if requested (even if disconnected, so it reconnects automatically)
             if start_listener:
@@ -224,11 +232,13 @@ class RedisManager:
         if self._is_connected and self._client is not None:
             try:
                 self._pubsub = self._client.pubsub()
-                await self._pubsub.subscribe(self._channel)
+                async with observe_redis_operation("pubsub_subscribe", subscriber_connected=True):
+                    await self._pubsub.subscribe(self._channel)
                 logger.info("Subscribed to Redis channel '%s'", self._channel)
             except Exception as exc:
-                logger.warning("Initial subscription to channel '%s' failed: %s", self._channel, exc)
+                logger.warning("Initial Redis Pub/Sub subscription failed", extra={"exception_type": type(exc).__name__})
                 self._is_connected = False
+                set_redis_state(False, False)
 
         self._listener_task = asyncio.create_task(
             self._listen_loop(),
@@ -272,10 +282,8 @@ class RedisManager:
                         self._current_backoff = self._initial_backoff
                         self._reconnect_attempts = 0
 
-                message = await self._pubsub.get_message(
-                    ignore_subscribe_messages=True,
-                    timeout=1.0,
-                )
+                async with observe_redis_operation("pubsub_read", subscriber_connected=True):
+                    message = await self._pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
                 if message is not None and message.get("type") == "message":
                     raw_data = message.get("data")
                     if raw_data:
@@ -293,11 +301,12 @@ class RedisManager:
                 sleep_time = min(self._max_backoff, self._current_backoff) * jitter
                 self._reconnect_attempts += 1
                 logger.warning(
-                    "Redis Pub/Sub listener connection lost: %s. Reconnecting in %.2fs (attempt %d)...",
-                    exc,
+                    "Redis Pub/Sub listener connection lost. Reconnecting in %.2fs (attempt %d)...",
                     sleep_time,
                     self._reconnect_attempts,
+                    extra={"exception_type": type(exc).__name__},
                 )
+                set_redis_state(False, False)
                 self._current_backoff = min(
                     self._max_backoff, self._current_backoff * self._backoff_factor
                 )
@@ -305,13 +314,14 @@ class RedisManager:
             except Exception as exc:
                 if self._stopping:
                     break
-                logger.warning("Unexpected error in Redis Pub/Sub listener: %s", exc)
+                logger.warning("Unexpected Redis Pub/Sub listener error", extra={"exception_type": type(exc).__name__})
                 await asyncio.sleep(0.5)
 
         logger.debug("Exited Redis Pub/Sub listen loop for channel '%s'", self._channel)
 
     async def _attempt_reconnect(self) -> bool:
         """Attempts to reconnect to Redis and re-establish the Pub/Sub subscription."""
+        REDIS_RECONNECTS.inc()
         try:
             if not self._custom_client:
                 if self._client:
@@ -328,7 +338,8 @@ class RedisManager:
             if self._client is None:
                 return False
 
-            await self._client.ping()
+            async with observe_redis_operation("reconnect_ping"):
+                await self._client.ping()
 
             if self._pubsub:
                 try:
@@ -336,8 +347,10 @@ class RedisManager:
                 except Exception:
                     pass
             self._pubsub = self._client.pubsub()
-            await self._pubsub.subscribe(self._channel)
+            async with observe_redis_operation("pubsub_subscribe", subscriber_connected=True):
+                await self._pubsub.subscribe(self._channel)
             self._is_connected = True
+            set_redis_state(True, True)
             logger.info(
                 "Redis Pub/Sub listener successfully reconnected and resubscribed to '%s'",
                 self._channel,
@@ -345,6 +358,7 @@ class RedisManager:
             return True
         except Exception:
             self._is_connected = False
+            set_redis_state(False, False)
             return False
 
     async def _handle_incoming_message(self, raw_data: str | bytes) -> None:
@@ -361,7 +375,7 @@ class RedisManager:
             return
 
         if not isinstance(data, dict):
-            logger.warning("Rejected malformed Redis message: expected dict envelope, got %s", type(data))
+            logger.warning("Rejected malformed Redis message: expected an object envelope")
             return
 
         event_id = data.get("event_id")
@@ -376,15 +390,11 @@ class RedisManager:
             or not isinstance(recipient_user_ids, list)
             or not isinstance(payload, dict)
         ):
-            logger.warning("Rejected malformed Redis event envelope: missing required fields: %s", data)
+            logger.warning("Rejected malformed Redis event envelope: missing required fields")
             return
 
         if event_type not in SUPPORTED_EVENT_TYPES:
-            logger.warning(
-                "Rejected unsupported/unknown Redis event type '%s' on event_id=%s",
-                event_type,
-                event_id,
-            )
+            logger.warning("Rejected unsupported Redis event envelope")
             return
 
         if event_type in {"assignment.revoked", "user.privilege_changed"}:
@@ -404,16 +414,12 @@ class RedisManager:
             or not isinstance(staff_scope.get("canteen_id"), int)
             or not isinstance(staff_scope.get("counter_id"), int)
         ):
-            logger.warning("Rejected malformed staff scope on event_id=%s", event_id)
+            logger.warning("Rejected malformed staff scope in Redis event envelope")
             return
 
         # Deduplication check: suppress duplicates on this local worker
         if self.is_duplicate_event(str(event_id)):
-            logger.debug(
-                "Duplicate event %s (%s) suppressed by local worker",
-                event_id,
-                event_type,
-            )
+            logger.debug("Duplicate Redis event suppressed by local worker")
             return
 
         self.record_event(str(event_id))
@@ -433,20 +439,10 @@ class RedisManager:
             except (ValueError, TypeError):
                 continue
             except Exception as exc:
-                logger.warning(
-                    "Error delivering Redis event %s to local user %s: %s",
-                    event_id,
-                    uid,
-                    exc,
-                )
+                logger.warning("Redis event delivery failed", extra={"exception_type": type(exc).__name__})
 
         if delivered_count > 0:
-            logger.debug(
-                "Distributed event %s (%s) delivered to %s local users",
-                event_id,
-                event_type,
-                delivered_count,
-            )
+            logger.debug("Distributed Redis event delivered to %s local connections", delivered_count)
 
     @staticmethod
     async def _staff_user_is_authorized(user_id: int, canteen_id: int, counter_id: int) -> bool:
@@ -507,30 +503,25 @@ class RedisManager:
         if self._is_connected and self._client is not None:
             try:
                 msg_json = json.dumps(envelope)
-                await self._client.publish(self._channel, msg_json)
+                async with observe_redis_operation("publish"):
+                    await self._client.publish(self._channel, msg_json)
                 logger.debug(
-                    "Published distributed event %s (%s) to Redis channel '%s' for %s recipients",
-                    event_id,
-                    event_type,
-                    self._channel,
+                    "Published distributed event to Redis for %s recipients",
                     len(recipient_user_ids),
                 )
                 return event_id
             except Exception as exc:
+                REDIS_PUBLICATION_FAILURES.inc()
                 logger.warning(
-                    "Failed to publish event %s (%s) to Redis channel '%s': %s. Falling back to local delivery.",
-                    event_id,
-                    event_type,
-                    self._channel,
-                    exc,
+                    "Failed to publish Redis event; falling back to local delivery.",
+                    extra={"exception_type": type(exc).__name__},
                 )
                 self._is_connected = False
+                set_redis_state(False, False)
 
         # Fallback to direct local dispatch if Redis is down or unavailable
         logger.debug(
-            "Executing local fallback dispatch for event %s (%s) to %s recipients",
-            event_id,
-            event_type,
+            "Executing local fallback dispatch for %s recipients",
             len(recipient_user_ids),
         )
         self.record_event(event_id)
@@ -553,10 +544,8 @@ class RedisManager:
                     await self._conn_mgr.send_personal_message(payload, uid)
             except Exception as local_exc:
                 logger.warning(
-                    "Fallback local delivery failed for user_id=%s on event %s: %s",
-                    uid,
-                    event_id,
-                    local_exc,
+                    "Fallback local delivery failed",
+                    extra={"exception_type": type(local_exc).__name__},
                 )
         return event_id
 
@@ -579,15 +568,14 @@ class RedisManager:
             return False
 
         if not self._is_connected or self._client is None:
+            record_redis_unavailable("ticket_consume")
             if settings.REDIS_TICKET_FAIL_CLOSED:
                 logger.warning(
-                    "Redis unavailable for single-use ticket validation; fail-closed policy rejecting ticket jti=%s",
-                    jti,
+                    "Redis unavailable for single-use ticket validation; fail-closed policy rejecting ticket",
                 )
                 return False
             logger.warning(
-                "Redis unavailable for single-use ticket validation; failing open for ticket jti=%s",
-                jti,
+                "Redis unavailable for single-use ticket validation; configured fail-open policy is active",
             )
             return True
 
@@ -595,20 +583,19 @@ class RedisManager:
             now_ts = int(datetime.now(timezone.utc).timestamp())
             ttl = max(1, exp - now_ts) if exp else 60
             key = f"sqms:ticket:{jti}"
-            result = await self._client.set(key, "1", ex=ttl, nx=True)
+            async with observe_redis_operation("ticket_consume"):
+                result = await self._client.set(key, "1", ex=ttl, nx=True)
             return bool(result)
         except Exception as exc:
             if settings.REDIS_TICKET_FAIL_CLOSED:
                 logger.warning(
-                    "Redis error during ticket consumption for jti=%s: %s. Fail-closed policy rejecting ticket.",
-                    jti,
-                    exc,
+                    "Redis error during ticket consumption; fail-closed policy rejecting ticket",
+                    extra={"exception_type": type(exc).__name__},
                 )
                 return False
             logger.warning(
-                "Redis error during ticket consumption for jti=%s: %s. Failing open.",
-                jti,
-                exc,
+                    "Redis error during ticket consumption; configured fail-open policy is active",
+                    extra={"exception_type": type(exc).__name__},
             )
             return True
 
@@ -642,17 +629,18 @@ class RedisManager:
                     await self._pubsub.unsubscribe()
                     await self._pubsub.aclose()
                 except Exception as exc:
-                    logger.debug("Error closing pubsub: %s", exc)
+                    logger.debug("Error closing Redis Pub/Sub", extra={"exception_type": type(exc).__name__})
                 self._pubsub = None
 
             if self._client:
                 try:
                     await self._client.aclose()
                 except Exception as exc:
-                    logger.debug("Error closing Redis client: %s", exc)
+                    logger.debug("Error closing Redis client", extra={"exception_type": type(exc).__name__})
                 self._client = None
 
             self._is_connected = False
+            set_redis_state(False, False)
             logger.info("Redis manager shut down cleanly.")
 
 

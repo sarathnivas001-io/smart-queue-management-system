@@ -41,7 +41,7 @@ export default function CustomerHome() {
     } catch (err) {
       if (err.name === 'AbortError') return;
       setErrorMessage(
-        err.message || 'Failed to load canteens. Please verify the backend service is running.'
+        err.message || 'Could not load canteens. Try again.'
       );
     } finally {
       setIsLoading(false);
@@ -79,33 +79,34 @@ export default function CustomerHome() {
   };
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-customer-page sqms-discovery-page">
       {/* Header Banner */}
       <div className="portal-content-header">
         <div className="discovery-toolbar">
           <div>
             <h2 className="portal-content-title">
-              Welcome back, {user?.full_name || 'Customer'}!
+              Good to see you, {user?.full_name?.split(' ')[0] || 'Customer'}.
             </h2>
             <p className="portal-content-subtitle">
-              Browse available campus canteens to explore live counters, operational sessions, and real-time queue tokens.
+              Find a counter, explore its menu, then follow your order with a digital token.
             </p>
           </div>
           <div className="status-pill connected">
-            {totalCanteens} {totalCanteens === 1 ? 'Canteen Available' : 'Canteens Available'}
+            {totalCanteens} {totalCanteens === 1 ? 'Active Canteen' : 'Active Canteens'}
           </div>
         </div>
       </div>
 
       {/* Discovery Section Controls */}
       <div className="discovery-toolbar">
-        <h3 className="section-title">Campus Canteens</h3>
+        <div><h3 className="section-title">Campus canteens</h3><p className="portal-content-subtitle">Choose a canteen to browse its menu.</p></div>
         <div className="search-input-wrapper">
-          <span className="search-icon">🔍</span>
+          <span className="search-icon"> </span>
           <input
             type="text"
             className="search-input"
-            placeholder="Search canteens by name, code, or location..."
+            aria-label="Search canteens"
+            placeholder="Search canteens..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -114,23 +115,24 @@ export default function CustomerHome() {
 
       {/* Loading State */}
       {isLoading && (
-        <div className="state-container">
-          <div className="loading-spinner"></div>
-          <p className="state-desc">Loading available canteens from backend...</p>
+        <div className="sqms-skeleton-grid" role="status" aria-label="Loading canteens">
+          <span className="sqms-skeleton-card" />
+          <span className="sqms-skeleton-card" />
+          <span className="sqms-skeleton-card" />
         </div>
       )}
 
       {/* Error State with Retry */}
       {!isLoading && errorMessage && (
         <div className="state-container">
-          <span className="state-icon">⚠️</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Unable to Load Canteens</h4>
           <p className="state-desc">{errorMessage}</p>
           <button
             onClick={() => fetchCanteens()}
             className="btn btn-primary btn-sm"
           >
-            Retry Connection
+            Retry
           </button>
         </div>
       )}
@@ -138,10 +140,10 @@ export default function CustomerHome() {
       {/* Empty State */}
       {!isLoading && !errorMessage && canteens.length === 0 && (
         <div className="state-container">
-          <span className="state-icon">🍽️</span>
-          <h4 className="state-title">No Active Canteens Found</h4>
+          <span className="state-icon"> </span>
+            <h4 className="state-title">No canteens open</h4>
           <p className="state-desc">
-            There are currently no active canteens open for service. Please check back during scheduled operating hours.
+              Check back during operating hours.
           </p>
           <button
             onClick={() => fetchCanteens()}
@@ -155,8 +157,8 @@ export default function CustomerHome() {
       {/* No Search Matches */}
       {!isLoading && !errorMessage && canteens.length > 0 && filteredCanteens.length === 0 && (
         <div className="state-container">
-          <span className="state-icon">🔎</span>
-          <h4 className="state-title">No Matching Canteens</h4>
+          <span className="state-icon"> </span>
+          <h4 className="state-title">No canteens found</h4>
           <p className="state-desc">
             No canteens matched your search query &ldquo;{searchQuery}&rdquo;.
           </p>
@@ -182,23 +184,23 @@ export default function CustomerHome() {
 
                 <div className="canteen-meta-list">
                   <div className="canteen-meta-item">
-                    <span className="canteen-meta-icon">📍</span>
+                    <span className="canteen-meta-icon"> </span>
                     <span>{canteen.location || 'Campus Location'}</span>
                   </div>
                   <div className="canteen-meta-item">
-                    <span className="canteen-meta-icon">🕒</span>
+                    <span className="canteen-meta-icon"> </span>
                     <span>{formatHours(canteen.opening_time, canteen.closing_time)}</span>
                   </div>
                 </div>
               </div>
 
               <div className="canteen-card-footer">
-                <span className="status-pill healthy">Open for Service</span>
+                <span className="status-pill healthy">Active canteen</span>
                 <Link
                   to={`/customer/canteens/${canteen.id}`}
                   className="btn btn-primary btn-sm"
                 >
-                  View Counters &rarr;
+                  Check counters
                 </Link>
               </div>
             </div>

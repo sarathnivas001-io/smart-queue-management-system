@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import logging
+import time
 import uuid
 from collections.abc import Sequence
 
@@ -12,6 +13,8 @@ from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
 from app.core.redis import redis_manager
+from app.observability.metrics import RATE_LIMIT_DECISIONS, RATE_LIMIT_DURATION, record_redis_unavailable
+from app.observability.redis import observe_redis_operation
 
 logger = logging.getLogger(__name__)
 
@@ -78,23 +81,35 @@ async def enforce_rate_limit(bucket: str, identity_parts: Sequence[str], limit: 
                              window_seconds: int | None = None,
                              idempotency_key: str | None = None) -> tuple[bool, int]:
     """Atomically apply a shared sliding-window limit, failing closed on Redis errors."""
+    metric_bucket = bucket if bucket in {"login", "authenticated-read", "admin-mutation", "order-create", "websocket"} else "other"
+    started = time.perf_counter()
     client = redis_manager.client
     if client is None:
+        record_redis_unavailable("rate_limit")
+        RATE_LIMIT_DECISIONS.labels(bucket=metric_bucket, outcome="unavailable").inc()
+        RATE_LIMIT_DURATION.labels(bucket=metric_bucket).observe(time.perf_counter() - started)
         raise RuntimeError("Shared rate limiter is unavailable")
     window = window_seconds or settings.RATE_LIMIT_WINDOW_SECONDS
-    keys = [f"sqms:rl:{bucket}:{_key_component(part)}" for part in identity_parts]
+    prefix = settings.RATE_LIMIT_KEY_PREFIX.rstrip(":")
+    keys = [f"{prefix}:{bucket}:{_key_component(part)}" for part in identity_parts]
     try:
-        result = await client.eval(
-            _CHECK_AND_INCREMENT, len(keys), *keys, limit, window * 1000, uuid.uuid4().hex,
-            (
-                f"sqms:rl:order-retry:{_key_component(identity_parts[0] + '|' + idempotency_key)}"
-                if bucket == "order-create" and idempotency_key else ""
-            ),
-        )
-        return bool(int(result[0])), int(result[1])
+        async with observe_redis_operation("rate_limit"):
+            result = await client.eval(
+                _CHECK_AND_INCREMENT, len(keys), *keys, limit, window * 1000, uuid.uuid4().hex,
+                (
+                    f"{prefix}:order-retry:{_key_component(identity_parts[0] + '|' + idempotency_key)}"
+                    if bucket == "order-create" and idempotency_key else ""
+                ),
+            )
+        allowed = bool(int(result[0]))
+        RATE_LIMIT_DECISIONS.labels(bucket=metric_bucket, outcome="allowed" if allowed else "rejected").inc()
+        return allowed, int(result[1])
     except Exception as exc:
         logger.error("Shared rate limiter unavailable for bucket %s: %s", bucket, type(exc).__name__)
+        RATE_LIMIT_DECISIONS.labels(bucket=metric_bucket, outcome="unavailable").inc()
         raise RuntimeError("Shared rate limiter is unavailable") from None
+    finally:
+        RATE_LIMIT_DURATION.labels(bucket=metric_bucket).observe(time.perf_counter() - started)
 
 
 def rate_limited(retry_after: int) -> HTTPException:

@@ -91,7 +91,7 @@ export async function apiRequest(endpoint, options = {}) {
       throw err;
     }
     throw new ApiError(
-      `Network error: Unable to connect to server at ${url}. Please verify the backend service is running.`,
+      'Unable to connect right now. Please try again.',
       0,
       { originalError: err.message }
     );

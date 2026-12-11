@@ -12,6 +12,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import AuthPageLayout from '../components/AuthPageLayout.jsx';
 
 export default function Register() {
   const { register } = useAuth();
@@ -27,6 +28,7 @@ export default function Register() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const [successNotice, setSuccessNotice] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -34,6 +36,7 @@ export default function Register() {
 
     setErrorMessage(null);
     setSuccessNotice(null);
+    setFieldErrors({});
 
     const cleanName = fullName.trim();
     const cleanEmail = email.trim();
@@ -42,26 +45,31 @@ export default function Register() {
     // Client-side validations aligned with backend Pydantic schema
     if (!cleanName) {
       setErrorMessage('Full name is required and cannot be empty.');
+      setFieldErrors({ fullName: 'Enter your full name.' });
       return;
     }
 
     if (!cleanEmail) {
       setErrorMessage('Email address is required.');
+      setFieldErrors({ email: 'Enter your email address.' });
       return;
     }
 
     if (password.length < 8) {
       setErrorMessage('Password must be at least 8 characters long.');
+      setFieldErrors({ password: 'Use at least 8 characters.' });
       return;
     }
 
     if (password.length > 128) {
       setErrorMessage('Password must not exceed 128 characters.');
+      setFieldErrors({ password: 'Use no more than 128 characters.' });
       return;
     }
 
     if (password !== confirmPassword) {
-      setErrorMessage('Passwords do not match. Please verify your password entry.');
+      setErrorMessage('Passwords do not match.');
+      setFieldErrors({ confirmPassword: 'Passwords do not match.' });
       return;
     }
 
@@ -86,12 +94,11 @@ export default function Register() {
   };
 
   return (
-    <div className="auth-page">
+    <AuthPageLayout mode="register">
       <div className="auth-card">
         <div className="auth-header">
-          <span className="auth-logo">⚡</span>
-          <h2 className="auth-title">Create Customer Account</h2>
-          <p className="auth-subtitle">Register to order food and track real-time queue tokens</p>
+          <h1 className="auth-title">Create Customer Account</h1>
+          <p className="auth-subtitle">Create an account to order and track your token</p>
         </div>
 
         {successNotice && (
@@ -101,7 +108,7 @@ export default function Register() {
         )}
 
         {errorMessage && (
-          <div className="alert-notice alert-danger" role="alert">
+          <div id="register-error" className="alert-notice alert-danger" role="alert">
             {errorMessage}
           </div>
         )}
@@ -117,10 +124,13 @@ export default function Register() {
               className="form-input"
               placeholder="Jane Doe"
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              onChange={(e) => { setFullName(e.target.value); setFieldErrors((errors) => ({ ...errors, fullName: undefined })); }}
               disabled={isSubmitting}
               required
+              aria-invalid={Boolean(fieldErrors.fullName)}
+              aria-describedby={fieldErrors.fullName ? 'reg-name-error' : undefined}
             />
+            {fieldErrors.fullName && <small id="reg-name-error" className="sqms-field-error">{fieldErrors.fullName}</small>}
           </div>
 
           <div className="form-group">
@@ -133,10 +143,13 @@ export default function Register() {
               className="form-input"
               placeholder="jane@example.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => { setEmail(e.target.value); setFieldErrors((errors) => ({ ...errors, email: undefined })); }}
               disabled={isSubmitting}
               required
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? 'reg-email-error' : undefined}
             />
+            {fieldErrors.email && <small id="reg-email-error" className="sqms-field-error">{fieldErrors.email}</small>}
           </div>
 
           <div className="form-group">
@@ -161,7 +174,8 @@ export default function Register() {
                 type="button"
                 className="btn-toggle-password"
                 onClick={() => setShowPassword((prev) => !prev)}
-                tabIndex="-1"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
               >
                 {showPassword ? 'Hide' : 'Show'}
               </button>
@@ -174,10 +188,13 @@ export default function Register() {
               className="form-input"
               placeholder="••••••••"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => { setPassword(e.target.value); setFieldErrors((errors) => ({ ...errors, password: undefined, confirmPassword: undefined })); }}
               disabled={isSubmitting}
               required
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? 'reg-password-error' : undefined}
             />
+            {fieldErrors.password && <small id="reg-password-error" className="sqms-field-error">{fieldErrors.password}</small>}
           </div>
 
           <div className="form-group">
@@ -190,10 +207,13 @@ export default function Register() {
               className="form-input"
               placeholder="••••••••"
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={(e) => { setConfirmPassword(e.target.value); setFieldErrors((errors) => ({ ...errors, confirmPassword: undefined })); }}
               disabled={isSubmitting}
               required
+              aria-invalid={Boolean(fieldErrors.confirmPassword)}
+              aria-describedby={fieldErrors.confirmPassword ? 'reg-confirm-error' : undefined}
             />
+            {fieldErrors.confirmPassword && <small id="reg-confirm-error" className="sqms-field-error">{fieldErrors.confirmPassword}</small>}
           </div>
 
           <button
@@ -219,6 +239,6 @@ export default function Register() {
           </p>
         </div>
       </div>
-    </div>
+    </AuthPageLayout>
   );
 }

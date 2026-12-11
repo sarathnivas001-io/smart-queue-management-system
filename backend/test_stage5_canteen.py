@@ -32,6 +32,7 @@ from app.core.config import settings
 from app.core.security import create_access_token
 from app.database import get_db
 from app.main import app as fastapi_app
+from test_support.safety import run_with_app_lifespan
 from app.models.base import Base
 from app.models.enums import StaffRole, UserRole
 from app.models.user import CanteenStaff, User
@@ -528,4 +529,4 @@ async def run_stage5_tests():
 
 
 if __name__ == "__main__":
-    asyncio.run(run_stage5_tests())
+    asyncio.run(run_with_app_lifespan(fastapi_app, run_stage5_tests()))

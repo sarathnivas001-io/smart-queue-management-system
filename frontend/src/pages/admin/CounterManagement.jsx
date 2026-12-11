@@ -19,6 +19,8 @@ import { canteenService } from '../../services/canteenService.js';
 import { fetchAllPages, asyncPoolSettled } from '../../services/paginationUtils.js';
 import CreateCounterModal from '../../components/admin/CreateCounterModal.jsx';
 import EditCounterModal from '../../components/admin/EditCounterModal.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
+import counterDisplayName from '../../utils/counterDisplayName.js';
 
 export default function CounterManagement() {
   const { canteenId: routeCanteenId } = useParams();
@@ -225,12 +227,12 @@ export default function CounterManagement() {
   };
 
   const handleCounterCreated = (newCounter) => {
-    showNotification(`Counter #${newCounter.counter_number} (${newCounter.name}) created successfully!`);
+    showNotification(`Counter ${newCounter.counter_number} created.`);
     loadCountersWithStatus(false);
   };
 
   const handleCounterUpdated = (updatedCounter) => {
-    showNotification(`Counter #${updatedCounter.counter_number} updated successfully!`);
+    showNotification(`Counter ${updatedCounter.counter_number} updated.`);
     loadCountersWithStatus(false);
   };
 
@@ -239,31 +241,15 @@ export default function CounterManagement() {
     : selectedCanteenId;
 
   return (
-    <div className="portal-content counter-management-page">
+    <div className="portal-content counter-management-page sqms-ops-page sqms-admin-page">
       {/* 1. Header & Quick Actions */}
-      <div className="portal-content-header flex justify-between items-start flex-wrap gap-4 mb-6">
+      <div className="portal-content-header counter-page-header flex justify-between items-start flex-wrap gap-4">
         <div>
-          <div className="breadcrumb flex items-center gap-2 text-xs text-muted mb-2">
-            <Link to="/admin" className="hover:text-primary">
-              Admin
-            </Link>
-            <span>/</span>
-            <Link to={`/admin/canteens/${targetCanteenId}/overview`} className="hover:text-primary">
-              {selectedCanteen?.name || `Canteen #${targetCanteenId}`}
-            </Link>
-            <span>/</span>
-            <span className="text-foreground font-semibold">Counters</span>
-          </div>
           <div className="flex items-center gap-2 mb-1">
-            <h2 className="portal-content-title text-2xl font-bold">Counter Management</h2>
-            {selectedCanteen && (
-              <span className="badge badge-subtle text-xs">
-                {selectedCanteen.name} ({selectedCanteen.code})
-              </span>
-            )}
+            <h2 className="portal-content-title text-2xl font-bold">Counters</h2>
           </div>
           <p className="portal-content-subtitle text-sm text-muted">
-            Configure sequence numbering, active operational status, and monitor queue tokens for fulfillment counters.
+            {selectedCanteen ? `${selectedCanteen.name} · ` : ''}Manage counters and service availability.
           </p>
         </div>
 
@@ -272,9 +258,8 @@ export default function CounterManagement() {
             onClick={() => loadCountersWithStatus(false)}
             disabled={isRefreshing || isLoading}
             className="btn btn-outline btn-sm flex items-center gap-1"
-            title="Refresh counter list and live queue metrics"
           >
-            <span className={isRefreshing ? 'animate-spin' : ''}>🔄</span>
+            <AppIcon name="refresh" size={15} className={isRefreshing ? 'animate-spin' : ''} />
             {isRefreshing ? 'Refreshing...' : 'Refresh'}
           </button>
 
@@ -282,17 +267,15 @@ export default function CounterManagement() {
             <button
               onClick={() => setIsCreateModalOpen(true)}
               className="btn btn-primary btn-sm flex items-center gap-1 shadow-sm"
-              title="Add a new counter to this canteen"
             >
-              <span>➕</span>
+              <AppIcon name="plus" size={16} />
               <span>Add Counter</span>
             </button>
           ) : (
             <span
               className="badge badge-warning text-xs cursor-help p-2"
-              title="Only users holding an active canteen-wide MANAGER role or SUPER_ADMIN can create counters."
             >
-              🔒 Add Counter (Manager Role Required)
+                Manager required to add counters
             </span>
           )}
         </div>
@@ -314,28 +297,27 @@ export default function CounterManagement() {
 
       {/* Error Banner */}
       {error && (
-        <div className="error-banner mb-6">
-          <div className="error-title">Error Loading Counters</div>
+        <div className="error-banner">
+          <div className="error-title">Counters unavailable</div>
           <div className="error-message text-sm mb-3">{error}</div>
           <button onClick={() => loadCountersWithStatus(true)} className="btn btn-outline btn-xs">
-            Retry Connection
+            Retry
           </button>
         </div>
       )}
 
       {/* 2. Summary Metric Cards */}
-      <div className="portal-cards-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="portal-cards-grid counter-summary-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="portal-card-box metric-card p-4">
           <div className="card-box-header flex justify-between items-center mb-1">
             <span className="text-xs font-semibold text-muted uppercase tracking-wider">
               Total Counters
             </span>
-            <span className="metric-icon">🔢</span>
+            <span className="metric-icon"><AppIcon name="counter" /></span>
           </div>
           <div className="metric-value text-3xl font-extrabold mb-1">
             {isLoading ? '...' : summaryMetrics.total}
           </div>
-          <div className="metric-subtext text-xs text-muted">Configured for this canteen</div>
         </div>
 
         <div className="portal-card-box metric-card p-4">
@@ -348,20 +330,18 @@ export default function CounterManagement() {
           <div className="metric-value text-3xl font-extrabold text-success mb-1">
             {isLoading ? '...' : summaryMetrics.active}
           </div>
-          <div className="metric-subtext text-xs text-muted">Accepting orders & sessions</div>
         </div>
 
         <div className="portal-card-box metric-card p-4">
           <div className="card-box-header flex justify-between items-center mb-1">
             <span className="text-xs font-semibold text-muted uppercase tracking-wider">
-              Deactivated
+              Deactivated Counters
             </span>
             <span className="metric-icon text-muted">○</span>
           </div>
           <div className="metric-value text-3xl font-extrabold text-muted mb-1">
             {isLoading ? '...' : summaryMetrics.inactive}
           </div>
-          <div className="metric-subtext text-xs text-muted">Hidden from customer discovery</div>
         </div>
 
         <div className="portal-card-box metric-card p-4">
@@ -369,66 +349,72 @@ export default function CounterManagement() {
             <span className="text-xs font-semibold text-muted uppercase tracking-wider">
               Active Sessions
             </span>
-            <span className="metric-icon text-primary">⏱️</span>
+            <span className="metric-icon text-primary"><AppIcon name="sessions" /></span>
           </div>
           <div className="metric-value text-3xl font-extrabold text-primary mb-1">
             {isLoading ? '...' : summaryMetrics.withActiveSession}
           </div>
-          <div className="metric-subtext text-xs text-muted">Fulfilling tokens currently</div>
         </div>
       </div>
 
       {/* 3. Search and Filters Toolbar */}
-      <div className="portal-card-box p-4 mb-6 flex flex-wrap gap-4 items-center justify-between">
-        <div className="flex items-center gap-3 flex-1 min-w-[260px]">
-          <div className="relative w-full max-w-md">
+      <section className="counter-filter-toolbar" aria-label="Filter counters">
+        <div className="counter-search-field">
             <input
+              aria-label="Search counters"
               type="text"
-              className="form-input w-full pl-9 text-sm"
-              placeholder="Search by counter name or number..."
+              className="form-input text-sm"
+              placeholder="Search counters..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
-            <span className="absolute left-3 top-2.5 text-muted text-sm">🔍</span>
+            <AppIcon name="search" size={15} className="counter-search-icon text-muted" />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-2.5 text-xs text-muted hover:text-foreground"
+                type="button"
+                aria-label="Clear counter search"
+                className="counter-search-clear text-xs text-muted hover:text-foreground"
               >
                 ✕
               </button>
             )}
-          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="counter-status-filter">
           <span className="text-xs font-semibold text-muted">Status:</span>
           <div className="flex border rounded-lg p-0.5 bg-background text-xs">
             <button
+              type="button"
+              aria-pressed={statusFilter === 'ALL'}
               onClick={() => setStatusFilter('ALL')}
               className={`px-3 py-1 rounded font-medium transition ${
                 statusFilter === 'ALL'
-                  ? 'bg-primary text-white shadow-sm'
+                  ? 'is-selected shadow-sm'
                   : 'text-muted hover:text-foreground'
               }`}
             >
               All ({counters.length})
             </button>
             <button
+              type="button"
+              aria-pressed={statusFilter === 'ACTIVE'}
               onClick={() => setStatusFilter('ACTIVE')}
               className={`px-3 py-1 rounded font-medium transition ${
                 statusFilter === 'ACTIVE'
-                  ? 'bg-primary text-white shadow-sm'
+                  ? 'is-selected shadow-sm'
                   : 'text-muted hover:text-foreground'
               }`}
             >
               Active ({summaryMetrics.active})
             </button>
             <button
+              type="button"
+              aria-pressed={statusFilter === 'INACTIVE'}
               onClick={() => setStatusFilter('INACTIVE')}
               className={`px-3 py-1 rounded font-medium transition ${
                 statusFilter === 'INACTIVE'
-                  ? 'bg-primary text-white shadow-sm'
+                  ? 'is-selected shadow-sm'
                   : 'text-muted hover:text-foreground'
               }`}
             >
@@ -436,22 +422,22 @@ export default function CounterManagement() {
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* 4. Counters List & REST Snapshot Table */}
+      {/* 4. Counter cards */}
       {isLoading ? (
         <div className="portal-card-box p-12 text-center">
           <div className="loading-spinner mb-3"></div>
-          <p className="text-muted text-sm">Loading counter configuration and live session status...</p>
+          <p className="text-muted text-sm">Loading counters...</p>
         </div>
       ) : filteredCounters.length === 0 ? (
         <div className="portal-card-box p-12 text-center">
-          <span className="text-4xl mb-3 block">🔢</span>
+          <AppIcon name="counter" size={34} className="block mb-3 text-muted" />
           {counters.length === 0 ? (
             <>
-              <h3 className="text-lg font-bold mb-1">No Counters Configured</h3>
+              <h3 className="text-lg font-bold mb-1">No counters yet</h3>
               <p className="text-sm text-muted max-w-md mx-auto mb-4">
-                This canteen does not have any counters set up yet. Create your first fulfillment counter to start taking customer orders.
+                Add a counter to start accepting orders.
               </p>
               {canCreateCounter && (
                 <button
@@ -464,9 +450,9 @@ export default function CounterManagement() {
             </>
           ) : (
             <>
-              <h3 className="text-lg font-bold mb-1">No Matching Counters</h3>
+              <h3 className="text-lg font-bold mb-1">No counters found</h3>
               <p className="text-sm text-muted mb-4">
-                No counters match your search query or filter selection.
+                Try another search or status filter.
               </p>
               <button
                 onClick={() => {
@@ -486,6 +472,7 @@ export default function CounterManagement() {
             const hasActiveSession =
               counter.activeSession && counter.activeSession.status === 'ACTIVE';
             const userCanManageThisCounter = canManageCounter(counter.id);
+            const counterName = counterDisplayName(counter);
 
             return (
               <div
@@ -497,13 +484,11 @@ export default function CounterManagement() {
                 {/* Card Header */}
                 <div>
                   <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-md bg-primary/10 text-primary font-mono font-bold text-sm">
-                        #{counter.counter_number}
-                      </span>
-                      <h4 className="font-bold text-base leading-snug line-clamp-1" title={counter.name}>
-                        {counter.name}
+                    <div className="min-w-0">
+                      <h4 className="font-bold text-base leading-snug line-clamp-1" title={counterName || counter.name}>
+                        {counterName || counter.name}
                       </h4>
+                      <span className="text-xs text-muted">Counter {counter.counter_number}</span>
                     </div>
                     <span
                       className={`status-pill shrink-0 ${
@@ -514,58 +499,38 @@ export default function CounterManagement() {
                     </span>
                   </div>
 
-                  <div className="text-xs text-muted mb-4">
-                    Counter ID: #{counter.id} • Created:{' '}
-                    {counter.created_at ? new Date(counter.created_at).toLocaleDateString() : 'N/A'}
-                  </div>
-
-                  {/* REST Session & Queue Snapshot Section (Task 9) */}
+                  {/* Session status and queue values */}
                   <div className="p-3 rounded-lg bg-surface border mb-4 space-y-2">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-muted font-semibold">Service Session:</span>
-                      {hasActiveSession ? (
-                        <span className="badge badge-success text-[10px] font-bold">
-                          ACTIVE SESSION
-                        </span>
-                      ) : (
-                        <span className="badge badge-subtle text-[10px]">No Session</span>
+                    <div className="flex justify-between items-center gap-2 text-xs">
+                      <span className={`font-semibold ${hasActiveSession ? 'text-success' : 'text-muted'}`}>
+                        {hasActiveSession ? 'Session active' : 'No active session'}
+                      </span>
+                      {hasActiveSession && counter.activeSession.session_name && (
+                        <span className="text-muted truncate">{counter.activeSession.session_name}</span>
                       )}
                     </div>
 
-                    {hasActiveSession ? (
+                    {hasActiveSession && (
                       <div className="grid grid-cols-2 gap-2 pt-1 border-t text-xs">
-                        <div>
-                          <span className="text-muted block text-[10px] uppercase">Serving</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted">Serving</span>
                           <span className="font-bold text-primary text-sm font-mono">
-                            {counter.queueStatus?.current_serving_token != null
-                              ? `#${counter.queueStatus.current_serving_token}`
-                              : 'None'}
+                            {counter.queueStatus?.current_serving_token ?? '\u2014'}
                           </span>
                         </div>
-                        <div>
-                          <span className="text-muted block text-[10px] uppercase">Waiting</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted">Waiting</span>
                           <span className="font-bold text-foreground text-sm font-mono">
-                            {counter.queueStatus?.waiting_count ?? 0} orders
+                            {counter.queueStatus?.waiting_count ?? '\u2014'}
                           </span>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="text-xs text-muted italic">
-                        {counter.is_active
-                          ? 'Session required to start serving customer tokens.'
-                          : 'Counter deactivated; no sessions can be started.'}
                       </div>
                     )}
 
                     <div className="pt-1">
-                      <Link
-                        to={`/admin/canteens/${targetCanteenId}/sessions`}
-                        className="text-xs text-primary hover:underline flex items-center gap-1"
-                      >
-                        <span>⏱️</span>
-                        <span>
-                          {hasActiveSession ? 'View Active Session →' : 'Manage Sessions →'}
-                        </span>
+                      <Link to={`/admin/canteens/${targetCanteenId}/sessions`} className="text-xs text-primary hover:underline flex items-center gap-1">
+                        <AppIcon name="sessions" size={14} />
+                        <span>{hasActiveSession ? 'View Session' : 'Manage Sessions'}</span>
                       </Link>
                     </div>
                   </div>
@@ -573,26 +538,14 @@ export default function CounterManagement() {
 
                 {/* Card Action Footer */}
                 <div className="pt-3 border-t flex items-center justify-between mt-auto">
-                  <span className="text-xs text-muted">
-                    {userCanManageThisCounter ? 'Manager access' : 'View only'}
-                  </span>
-
-                  {userCanManageThisCounter ? (
+                  {!userCanManageThisCounter && <span className="text-xs text-muted">View only</span>}
+                  {userCanManageThisCounter && (
                     <button
                       onClick={() => setEditingCounter(counter)}
                       className="btn btn-outline btn-sm flex items-center gap-1"
-                      title="Edit counter name, number, or active status"
                     >
-                      <span>✏️</span>
+                      <AppIcon name="edit" size={14} />
                       <span>Edit</span>
-                    </button>
-                  ) : (
-                    <button
-                      disabled
-                      className="btn btn-outline btn-sm opacity-50 cursor-not-allowed"
-                      title="You do not have Manager permissions to modify this counter"
-                    >
-                      <span>🔒 Locked</span>
                     </button>
                   )}
                 </div>

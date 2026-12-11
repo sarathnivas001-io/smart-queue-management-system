@@ -16,6 +16,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useStaff } from '../../context/StaffContext.jsx';
 import { staffService } from '../../services/staffService.js';
+import AppIcon from '../../components/AppIcon.jsx';
 
 export default function StaffQueue() {
   const { token } = useAuth();
@@ -141,7 +142,7 @@ export default function StaffQueue() {
 
       // Update authoritative queue state directly
       setQueueStatus(updatedQueue);
-      setActionSuccess(`Serving Token #${updatedQueue.current_serving_token} called at counter!`);
+      setActionSuccess(`Serving Token ${updatedQueue.current_serving_token} called at counter!`);
 
       // Refresh orders list
       fetchSessionOrders();
@@ -171,23 +172,23 @@ export default function StaffQueue() {
 
   if (isLoadingContext) {
     return (
-      <div className="portal-content">
+      <div className="portal-content sqms-ops-page sqms-staff-page sqms-staff-queue">
         <div className="loading-state">
           <div className="loading-spinner"></div>
-          <p>Loading staff counter assignments...</p>
+          <p>Loading queue...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="portal-content staff-queue-view">
+    <div className="portal-content staff-queue-view sqms-ops-page sqms-staff-page sqms-staff-queue">
       {/* 1. Header & Counter Selector Bar */}
       <div className="portal-content-header staff-header-bar">
         <div>
-          <h2 className="portal-content-title">Live Queue Management</h2>
+          <h2 className="portal-content-title">Live Queue</h2>
           <p className="portal-content-subtitle">
-            Monitor real-time counter traffic, call customer tokens, and oversee active orders.
+            Call tokens and track active orders.
           </p>
         </div>
 
@@ -203,11 +204,11 @@ export default function StaffQueue() {
             className={`ws-status-badge ${
               isConnected ? 'connected' : isReconnecting ? 'reconnecting' : 'disconnected'
             }`}
-            title={`WebSocket: ${wsStatus}`}
+            title={`Live connection: ${wsStatus}`}
           >
             <span className="ws-dot"></span>
             <span className="ws-status-text">
-              {isConnected ? 'Live WebSocket' : isReconnecting ? 'Reconnecting...' : 'Offline (REST)'}
+              {isConnected ? 'Live' : isReconnecting ? 'Reconnecting...' : 'Offline'}
             </span>
           </div>
 
@@ -219,7 +220,7 @@ export default function StaffQueue() {
               fetchSessionOrders();
             }}
             disabled={isLoadingSession}
-            title="Refresh queue and session data"
+            title="Refresh queue"
           >
             {isLoadingSession ? 'Refreshing...' : '↻ Refresh'}
           </button>
@@ -248,7 +249,7 @@ export default function StaffQueue() {
           ) : canteens.length === 1 ? (
             <span className="selector-static-badge">{selectedCanteen?.name}</span>
           ) : (
-            <span className="text-warning text-sm">No assigned canteens found</span>
+            <span className="text-warning text-sm">No counters assigned</span>
           )}
         </div>
 
@@ -265,13 +266,13 @@ export default function StaffQueue() {
             >
               {counters.map((ctr) => (
                 <option key={ctr.id} value={ctr.id}>
-                  Counter #{ctr.counter_number} — {ctr.name}
+                  Counter {ctr.counter_number} — {ctr.name}
                 </option>
               ))}
             </select>
           ) : counters.length === 1 ? (
             <span className="selector-static-badge">
-              Counter #{selectedCounter?.counter_number} — {selectedCounter?.name}
+              Counter {selectedCounter?.counter_number} — {selectedCounter?.name}
             </span>
           ) : (
             <span className="text-warning text-sm">No counter assigned</span>
@@ -317,13 +318,11 @@ export default function StaffQueue() {
       {/* 3. Inactive Session Alert */}
       {!activeSession && !isLoadingSession && (
         <div className="inactive-session-alert">
-          <div className="alert-icon">⚠️</div>
+          <div className="alert-icon"><AppIcon name="alert" size={18} /></div>
           <div className="alert-content">
-            <h4>No Active Service Session</h4>
+            <h4>No Active Session</h4>
             <p>
-              Counter #{selectedCounter?.counter_number || '--'} does not currently have an active
-              service session. A Canteen Manager must start a service session before tokens can be
-              called or orders can be processed.
+              Start a counter session before processing orders or calling tokens. A canteen manager must start the session.
             </p>
           </div>
         </div>
@@ -331,71 +330,59 @@ export default function StaffQueue() {
 
       {/* 4. Live Queue Metrics Grid */}
       <div className="queue-metrics-grid">
-        {/* Currently Serving Token */}
+        {/* Now serving */}
         <div className="queue-metric-card highlight-card">
-          <span className="metric-label">Currently Serving</span>
+          <span className="metric-label">Now Serving</span>
           <div className="metric-value-huge">
             {queueStatus && queueStatus.current_serving_token > 0
-              ? `#${queueStatus.current_serving_token}`
+              ? `${queueStatus.current_serving_token}`
               : '—'}
           </div>
-          <span className="metric-subtext">
-            {queueStatus && queueStatus.current_serving_token > 0
-              ? 'Token active at pickup counter'
-              : 'No token called yet'}
-          </span>
         </div>
 
         {/* Backend-provided Waiting Count */}
         <div className="queue-metric-card">
-          <span className="metric-label">Orders Waiting</span>
+          <span className="metric-label">Waiting</span>
           <div className="metric-value-huge text-warning">
             {queueStatus ? queueStatus.waiting_count : 0}
           </div>
-          <span className="metric-subtext">Orders in line for this queue</span>
         </div>
 
         {/* Last Allocated Token */}
         <div className="queue-metric-card">
-          <span className="metric-label">Last Allocated Token</span>
+          <span className="metric-label">Last Token</span>
           <div className="metric-value-lg">
             {queueStatus && queueStatus.last_token_number > 0
-              ? `#${queueStatus.last_token_number}`
-              : 'None'}
+              ? `${queueStatus.last_token_number}`
+              : '—'}
           </div>
-          <span className="metric-subtext">Highest token issued</span>
         </div>
 
         {/* Next Token to Serve */}
         <div className="queue-metric-card">
-          <span className="metric-label">Next Up</span>
+          <span className="metric-label">Next Token</span>
           <div className="metric-value-lg text-primary">
             {queueStatus && queueStatus.next_token_number
-              ? `#${queueStatus.next_token_number}`
-              : 'None'}
+              ? `${queueStatus.next_token_number}`
+              : '—'}
           </div>
-          <span className="metric-subtext">Next token in sequence</span>
         </div>
       </div>
 
       {/* 5. Primary Queue Action: Serve Next or Cashier Read-Only View */}
       <div className="serve-next-action-card">
         <div className="serve-next-info">
-          <h3>Queue Advancement Control</h3>
-          <p>
-            Calling next advances the active serving token atomically with optimistic concurrency
-            protection. All connected customers receive an immediate live notification.
-          </p>
+          <h3>Queue Controls</h3>
         </div>
 
         <div className="serve-next-controls">
           {isCashier ? (
             <div className="cashier-mode-banner">
-              <span className="cashier-lock-icon">🔒</span>
+              <span className="cashier-lock-icon"> </span>
               <div>
-                <strong>Cashier Mode (Read-Only)</strong>
+                <strong>Cashier (view only)</strong>
                 <p className="text-xs text-muted">
-                  Queue advancement is restricted to Operators and Managers.
+                  Only operators and managers can call tokens.
                 </p>
               </div>
             </div>
@@ -411,9 +398,9 @@ export default function StaffQueue() {
                   <span className="btn-spinner"></span> Calling Token...
                 </>
               ) : hasTokensToServe ? (
-                `Serve Next Token (#${queueStatus.next_token_number}) →`
+                `Serve Token ${queueStatus.next_token_number}`
               ) : (
-                'Queue Clear (No Waiting Tokens)'
+                'No Tokens Waiting'
               )}
             </button>
           )}
@@ -424,14 +411,14 @@ export default function StaffQueue() {
       <div className="queue-summary-section">
         <div className="section-header-row">
           <div>
-            <h3 className="section-title">Active Orders in Counter Queue</h3>
+            <h3 className="section-title">Active Orders</h3>
             <span className="section-count-tag">
               {sessionOrders.length} total • {inPrepCount} in prep • {readyCount} ready for pickup
             </span>
           </div>
 
           <Link to="/staff/orders" className="btn btn-outline btn-sm">
-            Open Kitchen Orders &rarr;
+            Open Kitchen Orders
           </Link>
         </div>
 
@@ -442,13 +429,13 @@ export default function StaffQueue() {
           </div>
         ) : sessionOrders.length === 0 ? (
           <div className="empty-state-box">
-            <p>No active orders currently placed in this counter session.</p>
+            <p>No active orders.</p>
           </div>
         ) : (
           <div className="queue-orders-mini-table">
             <div className="mini-table-header">
               <span>Token</span>
-              <span>Order #</span>
+              <span>Order</span>
               <span>Items</span>
               <span>Status</span>
               <span>Time Placed</span>
@@ -463,12 +450,12 @@ export default function StaffQueue() {
                 }`}
               >
                 <span className="token-cell">
-                  <strong>#{order.token_number}</strong>
+                  <strong>{order.token_number}</strong>
                   {queueStatus && order.token_number === queueStatus.current_serving_token && (
                     <span className="serving-now-badge">SERVING</span>
                   )}
                 </span>
-                <span className="order-num-cell">#{order.order_number}</span>
+                <span className="order-num-cell">{order.order_number}</span>
                 <span className="items-summary-cell">
                   {order.items && order.items.length > 0
                     ? order.items

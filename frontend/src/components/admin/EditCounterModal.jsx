@@ -15,6 +15,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { canteenService } from '../../services/canteenService.js';
 
@@ -51,17 +53,6 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
       }, 50);
     }
   }, [isOpen, counter]);
-
-  // Close on Escape key press
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen || !counter) return null;
 
@@ -132,7 +123,7 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
       console.error('[EditCounterModal] Update failed:', err);
       if (err.status === 409) {
         setSubmitError(
-          `A counter with sequence number #${formData.counter_number} already exists in this canteen. Counter numbers must be unique per canteen.`
+          `A counter with sequence number ${formData.counter_number} already exists in this canteen. Counter numbers must be unique per canteen.`
         );
       } else if (err.status === 403) {
         setSubmitError(
@@ -157,26 +148,15 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
   };
 
   return (
-    <div
-      className="modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) {
-          onClose();
-        }
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-counter-title"
-    >
-      <div className="modal-card bg-surface border rounded-xl max-w-md w-full p-6 shadow-2xl">
+    <ModalShell size="standard" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="edit-counter-title">
         <div className="modal-header flex items-center justify-between pb-3 border-b mb-4">
           <div className="flex items-center gap-2">
-            <span className="text-xl">✏️</span>
+            <AppIcon name="edit" size={20} />
             <div>
               <h3 id="edit-counter-title" className="text-lg font-bold leading-tight">
-                Edit Counter #{counter.counter_number}
+                Edit Counter {counter.counter_number}
               </h3>
-              <span className="text-xs text-muted">ID: #{counter.id}</span>
+              <span className="text-xs text-muted">ID: {counter.id}</span>
             </div>
           </div>
           <button
@@ -197,7 +177,7 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="modal-body space-y-4">
           <div className="form-group">
             <label className="form-label text-sm font-semibold block mb-1" htmlFor="edit-counter-name">
               Counter Display Name <span className="text-danger">*</span>
@@ -208,7 +188,7 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
               name="name"
               type="text"
               className={`form-input w-full ${formErrors.name ? 'input-error' : ''}`}
-              placeholder="e.g. Counter 1 - Hot Meals"
+              placeholder="e.g. Hot Meals"
               value={formData.name}
               onChange={handleChange}
               maxLength={100}
@@ -221,7 +201,7 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
               </span>
             )}
             <span className="text-xs text-muted block mt-1">
-              Descriptive label shown to customers and kitchen operators (max 100 characters).
+              Customers and staff will see this name.
             </span>
           </div>
 
@@ -278,18 +258,17 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
           {showDeactivateConfirm && (
             <div className="alert alert-warning text-xs p-3 rounded-lg border border-warning/40 bg-warning/10 space-y-2 mt-3 animate-fade-in">
               <div className="flex items-center gap-1 font-bold text-warning-dark">
-                <span>⚠️</span>
+                <AppIcon name="alert" size={17} />
                 <span>Confirm Counter Deactivation</span>
               </div>
               <p>
-                Deactivating <strong>{counter.name}</strong> has the following verified operational effects:
+                Deactivating <strong>{counter.name}</strong> will:
               </p>
               <ul className="list-disc pl-4 space-y-1 text-muted">
-                <li>Customers will not be able to discover this counter or place new orders for its items.</li>
-                <li><strong>No data loss:</strong> Counter records, menu items, and order history are strictly preserved.</li>
-                <li><strong>Active sessions stay open:</strong> Any running session continues until staff manually close it.</li>
-                <li><strong>Orders fulfillable:</strong> Kitchen staff can continue serving tokens and advancing order statuses.</li>
-                <li>The counter can be reactivated at any time by toggling this setting back on.</li>
+                <li>Hide it from customers and stop new orders.</li>
+                <li>Keep its menu items, orders and history.</li>
+                <li>Leave active sessions open so staff can finish existing orders.</li>
+                <li>You can reactivate it at any time.</li>
               </ul>
               <div className="flex justify-end gap-2 pt-2 border-t border-warning/20">
                 <button
@@ -331,7 +310,7 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
             >
               {isSubmitting ? (
                 <>
-                  <span className="animate-spin text-xs">⏳</span> Saving...
+                  <span className="sqms-inline-spinner" aria-hidden="true" /> Saving...
                 </>
               ) : (
                 'Save Changes'
@@ -339,7 +318,6 @@ export default function EditCounterModal({ isOpen, onClose, counter, canteenId, 
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

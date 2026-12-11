@@ -166,9 +166,9 @@ export function AdminProvider({ children }) {
 
         if (err.status === 403) {
           setUnauthorizedCanteenId(canteenId);
-          setError(`Access denied: You do not have an active assignment for Canteen #${canteenId}.`);
+          setError(`Access denied: You do not have an active assignment for Canteen ${canteenId}.`);
         } else if (err.status === 404) {
-          setError(`Canteen #${canteenId} not found.`);
+          setError(`Canteen ${canteenId} not found.`);
         } else {
           setError(err.message || 'Failed to load canteen details.');
         }

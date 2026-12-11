@@ -7,6 +7,7 @@
 
 import React from 'react';
 import { useAdmin } from '../../context/AdminContext.jsx';
+import AppIcon from '../AppIcon.jsx';
 
 export default function CanteenSelector() {
   const {
@@ -43,7 +44,7 @@ export default function CanteenSelector() {
   return (
     <div className="canteen-selector-wrapper">
       <label htmlFor="admin-canteen-select" className="canteen-selector-label">
-        <span className="selector-icon">🏪</span> Canteen:
+        <AppIcon name="building" size={16} className="selector-icon" /> Canteen:
       </label>
       <select
         id="admin-canteen-select"

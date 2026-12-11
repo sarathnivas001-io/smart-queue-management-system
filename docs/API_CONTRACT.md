@@ -181,6 +181,7 @@ This document establishes the authoritative, source-verified API contracts, data
   - Price/availability conflicts are checked before token allocation. Database errors during token/order/item persistence roll back the complete transaction.
   - Response: `OrderResponse` (HTTP 201 for creation, HTTP 200 for an idempotent replay). `is_replayed` is false for new orders and true for replayed orders.
   - Idempotent Replay: Retrying with identical key and payload (including each confirmed price) returns the existing committed order without allocating a second token, even if the catalog has since changed. Reuse with conflicting payload/user returns HTTP 409.
+  - A new order targeting an existing session that is no longer ACTIVE returns **HTTP 409 Conflict**. A nonexistent session remains HTTP 404; the nested route preserves counter/session mismatch and resource-concealment responses. A valid idempotent replay is resolved before session-state rejection and remains HTTP 200 after closure.
 - `GET /api/v1/orders/{order_id}`
   - Response: `OrderResponse`. Customer access is limited to own orders; `SUPER_ADMIN` may view any order; staff uses the nested session route for assigned counter scope.
 - `GET /api/v1/orders/me`
@@ -199,7 +200,10 @@ This document establishes the authoritative, source-verified API contracts, data
 ### Root, health and WebSocket authentication
 - `GET /` returns the API welcome payload.
 - `GET /health` returns application process health; it does not prove PostgreSQL or Redis readiness.
+- `GET /health/live` returns `{"status":"live"}` when the process can respond. It does not query PostgreSQL or Redis.
 - `GET /health/db` runs a database connectivity check and returns HTTP 503 when PostgreSQL is unavailable.
+- `GET /health/ready` returns `{"status":"ready","database":"connected","redis":"connected"|"degraded"}` after a bounded PostgreSQL check. Redis is mandatory when rate limiting is enabled or the environment is production; in that case a failed Redis ping returns HTTP 503. When Redis is optional, the response may report `degraded`.
+- `GET /metrics` is omitted from OpenAPI and returns Prometheus text exposition only when `METRICS_ENABLED=true` and the peer IP is inside `METRICS_ALLOWED_NETWORKS`; otherwise it returns HTTP 404 (disabled) or 403 (not allowlisted). Exposure is disabled by default and restricted to loopback networks by the example configuration. Metrics belong to the individual process that served the request and contain no request IDs or raw request paths.
 - `POST /api/v1/ws/ticket` requires a valid Bearer access token and returns `{ ticket, expires_in }`; the ticket expires after 60 seconds and is used as the `ticket` query parameter for a WebSocket connection.
 - WebSocket connections are accepted at `/ws` and `/api/v1/ws` with `?ticket=<ticket>`. Invalid, expired, consumed, inactive-user, or staff-without-an-active-assignment tickets are rejected before connection acceptance. Single-use consumption and Redis outage behavior depend on `REDIS_SINGLE_USE_TICKETS` and `REDIS_TICKET_FAIL_CLOSED`.
 - With rate limiting enabled, WebSocket handshakes are limited by IP and, after signed-ticket validation, user. Excess attempts or unavailable shared protection trigger the application's 1013 close path before acceptance. Under the current ASGI server this is observed by the client as an HTTP 403 handshake refusal; no socket is established, no close frame is observable, and no HTTP 429 response is used.
@@ -228,6 +232,7 @@ The Redis-backed sliding-window limits below are configurable and shared across 
 
 ### Super Admin governance and global users (Milestones 10.4 and 10.6)
 
+- `POST /api/v1/super-admin/users` creates an active account at an explicitly selected global role (`CUSTOMER`, `STAFF`, `CANTEEN_ADMIN`, or `SUPER_ADMIN`). Requires an active Super Admin and a token issued within the previous 300 seconds. Body fields are `email`, `full_name`, `password`, and `role`; extra fields are rejected, email is normalized, and password length is 8–128 characters. Passwords use the existing Argon2 hashing and are never returned or written to the audit log. Returns a minimal user summary (HTTP 201); duplicate email returns HTTP 409. The account and `user.account_created` audit event commit in one transaction. Creating CANTEEN_ADMIN or STAFF does not create a canteen/staff assignment; those remain separate scoped workflows.
 - `GET /api/v1/super-admin/users?page=1&size=50&search=...&role=...&is_active=...` returns a stable, paginated global user list. Search matches name or email; role/status filters are optional. The response contains only `id`, `email`, `full_name`, `role`, `is_active`, and `created_at`.
 - `PATCH /api/v1/super-admin/users/{user_id}/role`
   - Allowed: active `SUPER_ADMIN` only; requires a valid access token issued within the previous 300 seconds. Sign in again before a sensitive role mutation if this window has elapsed.
@@ -282,6 +287,7 @@ This inventory is checked against `app.openapi()` from `backend/app/main.py`. Pa
 | POST | `/api/v1/orders/{order_id}/cancel` | Cancel customer order |
 | GET | `/api/v1/super-admin/dashboard` | Super Admin aggregate dashboard |
 | GET | `/api/v1/super-admin/users` | Paginated global user directory |
+| POST | `/api/v1/super-admin/users` | Reauthenticated global account creation |
 | PATCH | `/api/v1/super-admin/users/{user_id}/role` | Reauthenticated global role change |
 | PATCH | `/api/v1/super-admin/users/{user_id}/status` | Reauthenticated account activation/deactivation |
 | GET | `/api/v1/super-admin/audit` | Read-only privileged audit listing |
@@ -290,8 +296,10 @@ This inventory is checked against `app.openapi()` from `backend/app/main.py`. Pa
 | POST | `/api/v1/ws/ticket` | Issue WebSocket ticket |
 | GET | `/` | API welcome |
 | GET | `/health` | Process health |
+| GET | `/health/live` | Process liveness |
 | GET | `/health/db` | Database health |
 | GET | `/health/ready` | Dependency readiness |
+| GET | `/metrics` | Internal Prometheus exposition; disabled by default |
 
 The WebSocket routes `/ws` and `/api/v1/ws` are ASGI WebSocket routes and therefore do not appear as HTTP methods in the OpenAPI inventory.
 

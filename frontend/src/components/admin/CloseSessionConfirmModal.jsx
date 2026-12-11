@@ -12,6 +12,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { sessionService } from '../../services/sessionService.js';
 
@@ -69,20 +71,6 @@ export default function CloseSessionConfirmModal({
     }
   }, [isOpen, canteenId, counter?.id, session?.id, token]);
 
-  // Escape key handler
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
-
   if (!isOpen || !session || !counter) return null;
 
   const unfinishedCount = orderSummary?.unfinishedCount ?? 0;
@@ -110,7 +98,7 @@ export default function CloseSessionConfirmModal({
         // Backend rejection due to unfinished orders or race condition
         setSubmitError(
           err.message ||
-            'Cannot close session: Non-terminal orders are still present. Please ensure all orders are completed or cancelled.'
+            'Close all orders before closing this session.'
         );
       } else if (err.status === 400) {
         setSubmitError(err.message || 'Session is already closed or invalid.');
@@ -125,31 +113,25 @@ export default function CloseSessionConfirmModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="close-session-modal-title"
-    >
-      <div className="relative w-full max-w-lg p-6 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800">
+    <ModalShell size="standard" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="close-session-modal-title">
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="modal-header flex items-center justify-between">
           <div>
             <h2
               id="close-session-modal-title"
               className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2"
             >
-              <span>🔒</span> Close Service Session
+              <AppIcon name="lock" size={19} /> Close Session
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Counter #{counter.counter_number} ({counter.name})
+              Counter {counter.counter_number} ({counter.name})
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+            className="sqms-icon-button"
             aria-label="Close modal"
           >
             ✕
@@ -167,6 +149,7 @@ export default function CloseSessionConfirmModal({
           </div>
         )}
 
+        <div className="modal-body space-y-4">
         {/* Session Details Card */}
         <div className="my-4 p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2 text-sm">
           <div className="flex justify-between items-center">
@@ -177,7 +160,7 @@ export default function CloseSessionConfirmModal({
           </div>
           <div className="flex justify-between items-center">
             <span className="text-slate-500 dark:text-slate-400">Session ID:</span>
-            <span className="font-mono text-slate-700 dark:text-slate-300">#{session.id}</span>
+            <span className="font-mono text-slate-700 dark:text-slate-300">{session.id}</span>
           </div>
           <div className="flex justify-between items-center">
             <span className="text-slate-500 dark:text-slate-400">Started At:</span>
@@ -217,7 +200,7 @@ export default function CloseSessionConfirmModal({
               role="alert"
             >
               <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-100">
-                <span>⚠️</span>
+                <AppIcon name="alert" size={17} />
                 <span>{unfinishedCount} Unfinished Order(s) Detected</span>
               </div>
               <p>
@@ -246,29 +229,30 @@ export default function CloseSessionConfirmModal({
                 )}
               </div>
               <p className="pt-1 text-[11px] text-amber-700 dark:text-amber-300">
-                Please complete fulfillment or cancel outstanding orders before closing this session.
+                Complete or cancel all orders before closing this session.
               </p>
             </div>
           ) : (
             <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
               <span>✓</span>
-              <span>All orders have reached terminal status (Completed/Cancelled). Ready for safe closure.</span>
+              <span>All orders are complete or cancelled.</span>
             </div>
           )}
         </div>
 
         {/* Explanation of Closure Effects */}
         <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl text-xs text-slate-500 dark:text-slate-400 space-y-1">
-          <p className="font-semibold text-slate-700 dark:text-slate-300">Closure Rules:</p>
+          <p className="font-semibold text-slate-700 dark:text-slate-300">Before you close</p>
           <ul className="list-disc list-inside space-y-0.5">
-            <li>New orders cannot enter a closed service session.</li>
-            <li>Historical orders and allocated tokens remain completely intact.</li>
-            <li>The counter remains active and eligible for a fresh session later.</li>
+            <li>No new orders can enter this session.</li>
+            <li>Order history and tokens are kept.</li>
+            <li>The counter stays active for another session.</li>
           </ul>
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-3 pt-4 mt-4 border-t border-slate-100 dark:border-slate-800">
+        </div>
+        <div className="modal-actions flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
@@ -299,7 +283,6 @@ export default function CloseSessionConfirmModal({
             )}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

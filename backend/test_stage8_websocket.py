@@ -50,6 +50,7 @@ from app.core.security import (
 from app.core.websocket import ConnectionManager, connection_manager
 from app.database import get_db
 from app.main import app as fastapi_app
+from test_support.safety import next_test_client_ip, run_with_app_lifespan
 from app.models.base import Base
 from app.models.enums import UserRole
 from app.models.user import User
@@ -169,7 +170,7 @@ class ASGIWebSocketClient:
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
             "headers": [(b"host", b"localhost")],
-            "client": ("127.0.0.1", 12345),
+            "client": (next_test_client_ip(), 12345),
             "server": ("testserver", 80),
         }
 
@@ -440,7 +441,8 @@ async def run_stage8_websocket_tests():
         # ======================================================================
         # TEST SCENARIO 10: Connection acknowledgement is sent
         # ======================================================================
-        ws_ack = ASGIWebSocketClient(fastapi_app, "/ws", f"ticket={alice_ticket}".encode("utf-8"))
+        ticket_ack = create_websocket_ticket(alice_id)
+        ws_ack = ASGIWebSocketClient(fastapi_app, "/ws", f"ticket={ticket_ack}".encode("utf-8"))
         conn_ack, _ = await ws_ack.connect()
         assert conn_ack is True
         ack_data = await ws_ack.receive_json()
@@ -469,7 +471,7 @@ async def run_stage8_websocket_tests():
         # TEST SCENARIO 13: Multiple connections for the same user are supported
         # ======================================================================
         ticket_alice_2 = create_websocket_ticket(alice_id)
-        ws_a1 = ASGIWebSocketClient(fastapi_app, "/ws", f"ticket={alice_ticket}".encode("utf-8"))
+        ws_a1 = ASGIWebSocketClient(fastapi_app, "/ws", f"ticket={create_websocket_ticket(alice_id)}".encode("utf-8"))
         ws_a2 = ASGIWebSocketClient(fastapi_app, "/ws", f"ticket={ticket_alice_2}".encode("utf-8"))
 
         await ws_a1.connect()
@@ -501,7 +503,7 @@ async def run_stage8_websocket_tests():
         # TEST SCENARIO 15: User-specific message reaches only that user's connections
         # ======================================================================
         ticket_bob = create_websocket_ticket(bob_id)
-        ws_alice = ASGIWebSocketClient(fastapi_app, "/ws", f"ticket={alice_ticket}".encode("utf-8"))
+        ws_alice = ASGIWebSocketClient(fastapi_app, "/ws", f"ticket={create_websocket_ticket(alice_id)}".encode("utf-8"))
         ws_bob = ASGIWebSocketClient(fastapi_app, "/ws", f"ticket={ticket_bob}".encode("utf-8"))
 
         await ws_alice.connect()
@@ -678,4 +680,4 @@ async def run_stage8_websocket_tests():
 
 
 if __name__ == "__main__":
-    asyncio.run(run_stage8_websocket_tests())
+    asyncio.run(run_with_app_lifespan(fastapi_app, run_stage8_websocket_tests()))

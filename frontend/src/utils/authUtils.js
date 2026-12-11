@@ -83,6 +83,24 @@ export function getRoleDefaultPath(role) {
 }
 
 /**
+ * Selects the post-login destination while keeping canteen admins in their
+ * administrator portal when they were redirected to sign-in from a staff URL.
+ * @param {string} role
+ * @param {string|undefined} intendedDestination
+ * @returns {string}
+ */
+export function getPostLoginPath(role, intendedDestination) {
+  const cameFromStaffPortal = intendedDestination === '/staff'
+    || intendedDestination?.startsWith('/staff/');
+
+  if (role === USER_ROLES.CANTEEN_ADMIN && cameFromStaffPortal) {
+    return getRoleDefaultPath(role);
+  }
+
+  return intendedDestination || getRoleDefaultPath(role);
+}
+
+/**
  * Checks whether a user's role is included in allowed roles.
  * @param {string} role
  * @param {Array<string>} [allowedRoles]

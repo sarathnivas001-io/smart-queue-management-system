@@ -22,6 +22,7 @@ from app.services.queue_service import (
     compute_session_waiting_count,
 )
 from app.services.session_service import get_active_session, get_session_by_id
+from app.observability.metrics import QUEUE_ADVANCEMENTS, QUEUE_ADVANCEMENT_CONFLICTS
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,7 @@ async def serve_next_endpoint(
             expected_current_token=payload.expected_current_token,
         )
         await db.commit()
+        QUEUE_ADVANCEMENTS.inc()
         await db.refresh(session)
         waiting_count = await compute_session_waiting_count(db, session)
 
@@ -179,6 +181,7 @@ async def serve_next_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except (ServiceSessionNotActiveError, StaleServingTokenError, NoTokensToServeError) as exc:
         await db.rollback()
+        QUEUE_ADVANCEMENT_CONFLICTS.inc()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except Exception as exc:
         await db.rollback()

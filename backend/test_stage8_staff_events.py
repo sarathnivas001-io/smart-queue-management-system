@@ -42,11 +42,13 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
+from app.core.redis import redis_manager
 from app.core.security import create_access_token, create_websocket_ticket, get_password_hash_sync
 from app.core.websocket import connection_manager
 from app.database import get_db
 import app.database as app_database
 from app.main import app as fastapi_app
+from test_support.safety import next_test_client_ip, run_with_app_lifespan
 from app.models.base import Base
 from app.models.canteen import Canteen, Counter
 from app.models.enums import OrderStatus, SessionStatus, StaffRole, UserRole
@@ -170,7 +172,7 @@ class ASGIWebSocketClient:
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
             "headers": [(b"host", b"localhost")],
-            "client": ("127.0.0.1", 12345),
+            "client": (next_test_client_ip(), 12345),
             "server": ("testserver", 80),
         }
 
@@ -920,11 +922,51 @@ async def run_stage8_staff_events_tests():
         # Socket delivery failure does NOT undo committed data
         # ======================================================================
         from app.services.event_publisher import publish_order_created
+        expected_event_ids: set[str] = set()
+        handled_event_ids: set[str] = set()
+        listener_progress = asyncio.Event()
+        original_publish_event = redis_manager.publish_event
+        original_handle_event = redis_manager._handle_incoming_message
+
+        async def track_publish(*args, **kwargs):
+            event_id = await original_publish_event(*args, **kwargs)
+            if event_id:
+                expected_event_ids.add(event_id)
+            return event_id
+
+        async def track_listener_completion(raw_data):
+            await original_handle_event(raw_data)
+            try:
+                envelope = json.loads(raw_data)
+                event_id = envelope.get("event_id") if isinstance(envelope, dict) else None
+                if event_id:
+                    handled_event_ids.add(str(event_id))
+                    listener_progress.set()
+            except (TypeError, ValueError):
+                pass
+
+        # Wait for Redis listener completion rather than draining queues while
+        # the subscriber may still be delivering the preceding event.
+        redis_manager.publish_event = track_publish
+        redis_manager._handle_incoming_message = track_listener_completion
         async with TestSessionLocal() as session:
             # Query the existing order
             ord_model = (await session.execute(select(Order).where(Order.id == order_id_1))).scalar_one()
             # Simulate broken connection delivery failure without crashing or rolling back
-            await publish_order_created(ord_model, db=session)
+            try:
+                await publish_order_created(ord_model, db=session)
+                deadline = asyncio.get_running_loop().time() + 5.0
+                while not expected_event_ids.issubset(handled_event_ids):
+                    listener_progress.clear()
+                    if expected_event_ids.issubset(handled_event_ids):
+                        break
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0:
+                        raise TimeoutError("Redis listener did not finish the published fixture events.")
+                    await asyncio.wait_for(listener_progress.wait(), timeout=remaining)
+            finally:
+                redis_manager.publish_event = original_publish_event
+                redis_manager._handle_incoming_message = original_handle_event
             # Order remains untouched and active in PostgreSQL
             check_ord = (await session.execute(select(Order).where(Order.id == order_id_1))).scalar_one()
             assert check_ord is not None
@@ -1026,4 +1068,4 @@ async def run_stage8_staff_events_tests():
 
 
 if __name__ == "__main__":
-    asyncio.run(run_stage8_staff_events_tests())
+    asyncio.run(run_with_app_lifespan(fastapi_app, run_stage8_staff_events_tests()))

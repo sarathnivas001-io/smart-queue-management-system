@@ -10,7 +10,7 @@ Verifies Task 29:
 6. Closure racing against order cancellation (customer cancels last order).
 7. Closure racing against serve-next (advance serving token serializes on ServiceSession).
 8. New session creation immediately after successful closure.
-9. New order placement against obsolete (closed) session ID (HTTP 404).
+9. New order placement against an existing closed session returns HTTP 409.
 10. Idempotent replay of existing order after session closure (HTTP 200).
 11. Token rollback behavior on failed order creation.
 12. Database partial unique index and zero orphaned record guarantees.
@@ -293,7 +293,7 @@ async def run_session_concurrency_suite():
         else:
             # Closure won serialization point!
             assert_test(close_res[0] == 200, "Closure won: Session closure returned HTTP 200")
-            assert_test(ord_res[0] in (400, 404), f"Order placement into closed session rejected with HTTP {ord_res[0]}")
+            assert_test(ord_res[0] == 409, f"Order placement into closed session returns HTTP 409 (got {ord_res[0]})")
             # Verify no unfinished orders were committed into the closed session
             async with async_session() as db:
                 unf_count = (await db.execute(
@@ -368,7 +368,7 @@ async def run_session_concurrency_suite():
             token=t_cust1,
             headers={"Idempotency-Key": f"obs_key_{ts}"},
         )
-        assert_test(c in (400, 404), f"Order placement against closed session ID strictly rejected (HTTP {c})")
+        assert_test(c == 409, f"Order placement against existing closed session returns HTTP 409 (got {c})")
 
         # ======================================================================
         # Test 7: Idempotent Replay After Session Closure
@@ -429,9 +429,9 @@ async def run_session_concurrency_suite():
         api_request("PATCH", f"/canteens/{c_a_id}/counters/{ctr1_id}/sessions/{s_a_id}/close", token=t_mgr)
 
         # ======================================================================
-        # Test 10: Deterministic Outcome B (Closure Wins -> Order HTTP 404) (Task 13)
+        # Test 10: Deterministic Outcome B (Closure Wins -> Order HTTP 409) (Task 13)
         # ======================================================================
-        print("\n--- 11. Deterministic Outcome B: Closure Wins -> Order HTTP 404 ---")
+        print("\n--- 11. Deterministic Outcome B: Closure Wins -> Order HTTP 409 ---")
         c, s_b = api_request("POST", f"/canteens/{c_a_id}/counters/{ctr1_id}/sessions", data={"session_name": "Outcome B Shift"}, token=t_mgr)
         assert_test(c == 201, "Outcome B session created (HTTP 201)")
         s_b_id = s_b.get("id")
@@ -449,7 +449,7 @@ async def run_session_concurrency_suite():
             token=t_cust1,
             headers={"Idempotency-Key": f"out_b_ord_{ts}"},
         )
-        assert_test(c in (400, 404), f"Outcome B: Order creation rejected against closed session (HTTP {c})")
+        assert_test(c == 409, f"Outcome B: Order creation against closed session returns HTTP 409 (got {c})")
         async with async_session() as db:
             orders_in_b = (await db.execute(select(func.count(Order.id)).where(Order.session_id == s_b_id))).scalar_one()
             assert_test(orders_in_b == 0, "Outcome B: Zero orders committed into closed session")

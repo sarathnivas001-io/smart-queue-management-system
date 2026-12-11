@@ -1,54 +1,56 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 
 import { AuthProvider } from './context/AuthContext.jsx';
 import { CartProvider } from './context/CartContext.jsx';
+import { ThemeProvider } from './context/ThemeContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import GuestRoute from './components/GuestRoute.jsx';
 import { USER_ROLES } from './utils/authUtils.js';
 
-import PublicLayout from './layouts/PublicLayout.jsx';
-import CustomerLayout from './layouts/CustomerLayout.jsx';
-import StaffLayout from './layouts/StaffLayout.jsx';
-import AdminLayout from './layouts/AdminLayout.jsx';
-import SuperAdminLayout from './layouts/SuperAdminLayout.jsx';
+const PublicLayout = lazy(() => import('./layouts/PublicLayout.jsx'));
+const CustomerLayout = lazy(() => import('./layouts/CustomerLayout.jsx'));
+const StaffLayout = lazy(() => import('./layouts/StaffLayout.jsx'));
+const AdminLayout = lazy(() => import('./layouts/AdminLayout.jsx'));
+const SuperAdminLayout = lazy(() => import('./layouts/SuperAdminLayout.jsx'));
 
-import Home from './pages/Home.jsx';
-import Login from './pages/Login.jsx';
-import Register from './pages/Register.jsx';
-import HealthCheck from './pages/HealthCheck.jsx';
-import NotFound from './pages/NotFound.jsx';
+const Home = lazy(() => import('./pages/Home.jsx'));
+const Login = lazy(() => import('./pages/Login.jsx'));
+const Register = lazy(() => import('./pages/Register.jsx'));
+const HealthCheck = lazy(() => import('./pages/HealthCheck.jsx'));
+const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 
-import CustomerHome from './pages/customer/CustomerHome.jsx';
-import CanteenDetail from './pages/customer/CanteenDetail.jsx';
-import MenuBrowse from './pages/customer/MenuBrowse.jsx';
-import MenuItemDetail from './pages/customer/MenuItemDetail.jsx';
-import Cart from './pages/customer/Cart.jsx';
-import OrderConfirmation from './pages/customer/OrderConfirmation.jsx';
-import OrderHistory from './pages/customer/OrderHistory.jsx';
-import OrderTracking from './pages/customer/OrderTracking.jsx';
+const CustomerHome = lazy(() => import('./pages/customer/CustomerHome.jsx'));
+const CanteenDetail = lazy(() => import('./pages/customer/CanteenDetail.jsx'));
+const MenuBrowse = lazy(() => import('./pages/customer/MenuBrowse.jsx'));
+const MenuItemDetail = lazy(() => import('./pages/customer/MenuItemDetail.jsx'));
+const Cart = lazy(() => import('./pages/customer/Cart.jsx'));
+const OrderConfirmation = lazy(() => import('./pages/customer/OrderConfirmation.jsx'));
+const OrderHistory = lazy(() => import('./pages/customer/OrderHistory.jsx'));
+const OrderTracking = lazy(() => import('./pages/customer/OrderTracking.jsx'));
 
-import StaffQueue from './pages/staff/StaffQueue.jsx';
-import StaffOrders from './pages/staff/StaffOrders.jsx';
-import AdminHome from './pages/admin/AdminHome.jsx';
-import CanteenOverview from './pages/admin/CanteenOverview.jsx';
-import CounterManagement from './pages/admin/CounterManagement.jsx';
-import StaffManagement from './pages/admin/StaffManagement.jsx';
-import CategoryManagement from './pages/admin/CategoryManagement.jsx';
-import MenuManagement from './pages/admin/MenuManagement.jsx';
-import SessionManagement from './pages/admin/SessionManagement.jsx';
-import AdminPlaceholder from './pages/admin/AdminPlaceholder.jsx';
-import SuperAdminHome from './pages/super-admin/SuperAdminHome.jsx';
-import SuperAdminCanteens from './pages/super-admin/SuperAdminCanteens.jsx';
-import SuperAdminCanteenAdmins from './pages/super-admin/SuperAdminCanteenAdmins.jsx';
-import SuperAdminUsers from './pages/super-admin/SuperAdminUsers.jsx';
+const StaffQueue = lazy(() => import('./pages/staff/StaffQueue.jsx'));
+const StaffOrders = lazy(() => import('./pages/staff/StaffOrders.jsx'));
+const AdminHome = lazy(() => import('./pages/admin/AdminHome.jsx'));
+const CanteenOverview = lazy(() => import('./pages/admin/CanteenOverview.jsx'));
+const CounterManagement = lazy(() => import('./pages/admin/CounterManagement.jsx'));
+const StaffManagement = lazy(() => import('./pages/admin/StaffManagement.jsx'));
+const CategoryManagement = lazy(() => import('./pages/admin/CategoryManagement.jsx'));
+const MenuManagement = lazy(() => import('./pages/admin/MenuManagement.jsx'));
+const SessionManagement = lazy(() => import('./pages/admin/SessionManagement.jsx'));
+const SuperAdminHome = lazy(() => import('./pages/super-admin/SuperAdminHome.jsx'));
+const SuperAdminCanteens = lazy(() => import('./pages/super-admin/SuperAdminCanteens.jsx'));
+const SuperAdminCanteenAdmins = lazy(() => import('./pages/super-admin/SuperAdminCanteenAdmins.jsx'));
+const SuperAdminUsers = lazy(() => import('./pages/super-admin/SuperAdminUsers.jsx'));
 
 export default function App() {
   return (
-    <AuthProvider>
-      <CartProvider>
-        <BrowserRouter>
-          <Routes>
+    <ThemeProvider>
+      <AuthProvider>
+        <CartProvider>
+          <BrowserRouter>
+            <Suspense fallback={<div role="status" aria-live="polite">Loading page…</div>}>
+              <Routes>
             {/* Public Application Routes */}
             <Route path="/" element={<PublicLayout />}>
               <Route index element={<Home />} />
@@ -159,9 +161,11 @@ export default function App() {
 
             {/* Catch-all Not Found Route */}
             <Route path="*" element={<NotFound />} />
-          </Routes>
-        </BrowserRouter>
-      </CartProvider>
-    </AuthProvider>
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </CartProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

@@ -25,7 +25,7 @@ export default function ProtectedRoute({ allowedRoles, children }) {
     return (
       <div className="auth-loading-screen">
         <div className="loading-spinner"></div>
-        <p className="auth-loading-text">Verifying security credentials...</p>
+        <p className="auth-loading-text">Checking access...</p>
       </div>
     );
   }

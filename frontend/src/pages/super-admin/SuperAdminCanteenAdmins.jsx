@@ -89,11 +89,11 @@ export default function SuperAdminCanteenAdmins() {
   };
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-ops-page sqms-super-admin-page">
       <div className="portal-content-header flex justify-between items-start flex-wrap gap-4">
         <div>
           <h2 className="portal-content-title">Canteen Administrators</h2>
-          <p className="portal-content-subtitle">Canteen #{canteenId}: assign or revoke an existing CANTEEN_ADMIN account.</p>
+          <p className="portal-content-subtitle">Canteen {canteenId} · Assign or revoke administrators.</p>
         </div>
         <Link to="/super-admin/canteens" className="btn btn-outline btn-sm">Back to canteens</Link>
       </div>
@@ -121,9 +121,9 @@ export default function SuperAdminCanteenAdmins() {
       </section>
 
       <section className="portal-card-box p-5" aria-labelledby="assigned-admins-title">
-        <h3 id="assigned-admins-title" className="card-box-title mb-4">Current and revoked assignments</h3>
+        <h3 id="assigned-admins-title" className="card-box-title mb-4">Admin assignments</h3>
         {loading ? <p role="status" aria-live="polite">Loading assignments…</p> : assignments.length === 0 ? (
-          <p>No canteen administrator assignments are recorded.</p>
+          <p>No administrator assignments yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left">

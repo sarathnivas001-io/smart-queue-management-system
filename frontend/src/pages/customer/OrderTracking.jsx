@@ -26,14 +26,15 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { orderService } from '../../services/orderService.js';
 import { canteenService } from '../../services/canteenService.js';
 import { asyncPoolSettled, fetchAllPages } from '../../services/paginationUtils.js';
+import counterDisplayName from '../../utils/counterDisplayName.js';
 import { useOrderUpdates } from '../../hooks/useOrderUpdates.js';
 import { WS_STATUS } from '../../services/websocketService.js';
 
 // Progression stages order
 const STAGES = [
-  { key: 'PLACED', label: 'Order Placed', icon: '📝' },
-  { key: 'IN_PREPARATION', label: 'Preparing in Kitchen', icon: '🍳' },
-  { key: 'READY_FOR_PICKUP', label: 'Ready for Pickup', icon: '🔔' },
+  { key: 'PLACED', label: 'Order Placed', icon: ' ' },
+  { key: 'IN_PREPARATION', label: 'Preparing in Kitchen', icon: ' ' },
+  { key: 'READY_FOR_PICKUP', label: 'Ready for Pickup', icon: ' ' },
   { key: 'COMPLETED', label: 'Collected & Completed', icon: '✓' },
 ];
 
@@ -77,7 +78,7 @@ export default function OrderTracking() {
         if (err.name === 'AbortError') return null;
         if (err.status === 404) {
           setIsNotFound(true);
-          setErrorMessage('Order not found or you are not authorized to view this order.');
+          setErrorMessage('Order not found or access denied.');
         } else {
           setErrorMessage(err.message || 'Unable to retrieve order details.');
         }
@@ -288,7 +289,7 @@ export default function OrderTracking() {
     if (order.status === 'READY_FOR_PICKUP') {
       return (
         <span style={{ color: 'var(--color-accent)' }}>
-          🔔 <strong>Your order is ready for pickup.</strong> Please proceed to the fulfillment counter with token #{order.token_number}.
+            Show token {order.token_number} at the counter.
         </span>
       );
     }
@@ -296,7 +297,7 @@ export default function OrderTracking() {
     if (order.status === 'COMPLETED') {
       return (
         <span>
-          ✓ <strong>This order has been completed and collected.</strong>
+          Order collected.
         </span>
       );
     }
@@ -304,7 +305,7 @@ export default function OrderTracking() {
     if (order.status === 'CANCELLED') {
       return (
         <span style={{ color: '#f87171' }}>
-          ✕ <strong>This order has been cancelled.</strong>
+          Order cancelled.
         </span>
       );
     }
@@ -312,7 +313,7 @@ export default function OrderTracking() {
     if (order.status === 'IN_PREPARATION') {
       return (
         <span>
-          🍳 <strong>Your order is currently being prepared in the kitchen.</strong> You will be notified when it is ready for collection.
+            We will notify you when your order is ready.
         </span>
       );
     }
@@ -322,7 +323,7 @@ export default function OrderTracking() {
       if (queueStatus.current_serving_token > 0 && order.token_number === queueStatus.current_serving_token) {
         return (
           <span style={{ color: '#34d399' }}>
-            🟢 <strong>Your token is currently being called.</strong> Please approach the counter to collect your food.
+              <strong>Your token is being called.</strong> Please go to the counter.
           </span>
         );
       }
@@ -330,7 +331,7 @@ export default function OrderTracking() {
       if (queueStatus.current_serving_token > 0 && order.token_number < queueStatus.current_serving_token) {
         return (
           <span>
-            ℹ️ <strong>Please check with counter staff regarding your order.</strong> Your token number (#{order.token_number}) was previously called.
+              Your token was called. Check with counter staff.
           </span>
         );
       }
@@ -339,24 +340,24 @@ export default function OrderTracking() {
     // Default neutral queue guidance: NO subtraction arithmetic, NO inference of exact queue position or wait times
     return (
       <span>
-        ⏳ <strong>Your order is in the queue.</strong> You will be notified when preparation begins and when your token is called.
+          Your order is waiting. We will notify you when preparation begins.
       </span>
     );
   };
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-customer-page sqms-tracking-page">
       {/* Top Toolbar */}
       <div className="discovery-toolbar">
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
           <Link to="/customer/orders" className="btn btn-subtle btn-sm">
-            &larr; Back to Order History
+            Order history
           </Link>
-          <span className="text-muted text-xs">/ Track Order #{orderId}</span>
+          <span className="text-muted text-xs">/ Order {orderId}</span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          {/* WebSocket Status Indicator */}
+          {/* Live update status */}
           <div className={`ws-status-badge ${connectionStatus}`}>
             <span
               className={`ws-dot ${
@@ -369,10 +370,10 @@ export default function OrderTracking() {
             ></span>
             <span>
               {connectionStatus === WS_STATUS.CONNECTED
-                ? 'Live Updates Connected'
+                ? 'Live updates'
                 : connectionStatus === WS_STATUS.RECONNECTING
-                ? 'Reconnecting Live...'
-                : 'Live Updates Paused'}
+                ? 'Reconnecting'
+                : 'Updates paused'}
             </span>
           </div>
 
@@ -393,14 +394,14 @@ export default function OrderTracking() {
       {isLoading && (
         <div className="state-container">
           <div className="loading-spinner"></div>
-          <p className="state-desc">Loading live order tracking and queue details...</p>
+          <p className="state-desc">Loading order...</p>
         </div>
       )}
 
       {/* 404 / Unauthorized State */}
       {!isLoading && isNotFound && (
         <div className="state-container">
-          <span className="state-icon">🔒</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Order Not Found</h4>
           <p className="state-desc">
             The requested order does not exist, or you do not have permission to view it.
@@ -414,7 +415,7 @@ export default function OrderTracking() {
       {/* Generic Error State */}
       {!isLoading && !isNotFound && errorMessage && (
         <div className="state-container">
-          <span className="state-icon">⚠️</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Unable to Load Order</h4>
           <p className="state-desc">{errorMessage}</p>
           <button
@@ -439,18 +440,18 @@ export default function OrderTracking() {
                     Order {order.order_number}
                   </h2>
                   <span className="counter-number-badge">
-                    {counter?.name ? `Counter: ${counter.name}` : `Session #${order.session_id}`}
+                    {counter?.name ? `Counter ${counter.counter_number || order.counter_id} · ${counterDisplayName(counter) || counter.name}` : `Session ${order.session_id}`}
                   </span>
                 </div>
 
                 <div className="canteen-banner-chips" style={{ marginTop: '0.5rem' }}>
                   {canteen && (
                     <span className="canteen-meta-item">
-                      🍽️ {canteen.name} ({canteen.code})
+                        {canteen.name} ({canteen.code})
                     </span>
                   )}
                   <span className="canteen-meta-item">
-                    🕒 Placed on {new Date(order.placed_at || order.created_at).toLocaleString()}
+                      Placed on {new Date(order.placed_at || order.created_at).toLocaleString()}
                   </span>
                   {order.updated_at && (
                     <span className="canteen-meta-item text-xs text-muted">
@@ -539,7 +540,7 @@ export default function OrderTracking() {
                     className="status-pill healthy"
                     style={{ fontSize: '0.9rem', padding: '0.4rem 1rem' }}
                   >
-                    🔔 <strong>Ready for Pickup!</strong> Please show your Token #{order.token_number} at the counter.
+                    Ready for pickup
                   </span>
                 ) : order.status === 'IN_PREPARATION' ? (
                   <span
@@ -551,7 +552,7 @@ export default function OrderTracking() {
                       color: '#fbbf24',
                     }}
                   >
-                    🍳 <strong>In Preparation:</strong> The counter kitchen is currently preparing your order.
+                    In preparation
                   </span>
                 ) : order.status === 'COMPLETED' ? (
                   <span
@@ -563,14 +564,14 @@ export default function OrderTracking() {
                       color: '#cbd5e1',
                     }}
                   >
-                    ✓ <strong>Order Completed:</strong> Collected and finalized. Enjoy your meal!
+                    Completed
                   </span>
                 ) : (
                   <span
                     className="status-pill checking"
                     style={{ fontSize: '0.85rem', padding: '0.35rem 0.85rem' }}
                   >
-                    ⏳ <strong>Order Queued:</strong> Waiting for preparation to begin.
+                    In queue
                   </span>
                 )}
               </div>
@@ -581,18 +582,15 @@ export default function OrderTracking() {
           <div className="queue-comparison-hero">
             {/* Left Box: Customer's Allocated Token */}
             <div className="queue-metric-box">
-              <span className="queue-metric-label">Your Queue Token</span>
+                  <span className="queue-metric-label">Your Token</span>
               <div className="queue-metric-num" style={{ color: 'var(--color-primary)' }}>
-                #{order.token_number}
-              </div>
-              <div className="queue-metric-sub">
-                Allocated for this service session
+                {order.token_number}
               </div>
             </div>
 
             {/* Right Box: Counter's Currently Serving Token (Task 2: Correct waiting-count presentation) */}
             <div className="queue-metric-box serving-box">
-              <span className="queue-metric-label">Currently Serving Token</span>
+                  <span className="queue-metric-label">Now Serving</span>
               <div
                 className="queue-metric-num"
                 style={{
@@ -603,22 +601,20 @@ export default function OrderTracking() {
                 }}
               >
                 {queueStatus?.current_serving_token !== undefined && queueStatus.current_serving_token > 0
-                  ? `#${queueStatus.current_serving_token}`
+                  ? `${queueStatus.current_serving_token}`
                   : '—'}
               </div>
-              <div className="queue-metric-sub">
-                {order.status === 'COMPLETED' || order.status === 'CANCELLED' ? (
-                  <span>Order lifecycle finalized</span>
-                ) : queueStatus && typeof queueStatus.waiting_count === 'number' ? (
+              {(order.status === 'COMPLETED' || order.status === 'CANCELLED') ? null : <div className="queue-metric-sub">
+                {queueStatus && typeof queueStatus.waiting_count === 'number' ? (
                   <span>
-                    <strong>{queueStatus.waiting_count}</strong> {queueStatus.waiting_count === 1 ? 'order' : 'orders'} waiting in this queue
+                    <strong>{queueStatus.waiting_count}</strong> waiting
                   </span>
                 ) : queueStatus && queueStatus.session_status && queueStatus.session_status !== 'ACTIVE' ? (
                   <span>Session {queueStatus.session_status.toLowerCase()}</span>
                 ) : (
-                  <span>Queue waiting count unavailable</span>
+                  <span>Queue details unavailable</span>
                 )}
-              </div>
+              </div>}
             </div>
           </div>
 
@@ -650,7 +646,7 @@ export default function OrderTracking() {
                 borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
               }}
             >
-              Order Bill &amp; Item Breakdown
+              Order items
             </h4>
 
             {order.items && order.items.length > 0 ? (
@@ -661,7 +657,7 @@ export default function OrderTracking() {
                       {item.item_name_snapshot} &times; {item.quantity}
                     </div>
                     <div className="text-xs text-muted">
-                      ₹{parseFloat(item.unit_price).toFixed(2)} each &bull; Item #{item.menu_item_id}
+                      ₹{parseFloat(item.unit_price).toFixed(2)} each
                       {item.notes && <span> &bull; Note: &ldquo;{item.notes}&rdquo;</span>}
                     </div>
                   </div>
@@ -671,7 +667,7 @@ export default function OrderTracking() {
                 </div>
               ))
             ) : (
-              <p className="text-muted text-sm">No snapshotted items recorded.</p>
+              <p className="text-muted text-sm">Order items are unavailable.</p>
             )}
 
             {/* Special Instructions if present */}
@@ -744,7 +740,7 @@ export default function OrderTracking() {
             }}
           >
             <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--color-text-main)' }}>
-              Cancel Order #{order?.order_number}?
+              Cancel Order {order?.order_number}?
             </h3>
             <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
               Orders can only be cancelled while in <strong>PENDING</strong> or <strong>PLACED</strong> status.

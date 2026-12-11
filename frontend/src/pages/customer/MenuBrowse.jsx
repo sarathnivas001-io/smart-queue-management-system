@@ -23,6 +23,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useCart } from '../../hooks/useCart.js';
 import { canteenService } from '../../services/canteenService.js';
 import { menuService } from '../../services/menuService.js';
+import counterDisplayName from '../../utils/counterDisplayName.js';
 
 export default function MenuBrowse() {
   const { canteenId, counterId } = useParams();
@@ -77,7 +78,7 @@ export default function MenuBrowse() {
     } catch (err) {
       if (err.name === 'AbortError') return;
       setErrorMessage(
-        err.message || 'Failed to load counter menu. Please verify the backend service is running.'
+        err.message || 'Could not load the menu. Try again.'
       );
     } finally {
       setIsLoading(false);
@@ -173,7 +174,7 @@ export default function MenuBrowse() {
   };
 
   return (
-    <div className="portal-content" style={{ paddingBottom: totalItems > 0 ? '5rem' : '2rem' }}>
+    <div className="portal-content sqms-customer-page sqms-menu-page" style={{ paddingBottom: totalItems > 0 ? '5rem' : '2rem' }}>
       {/* Navigation Breadcrumb */}
       <div className="discovery-toolbar">
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -191,7 +192,7 @@ export default function MenuBrowse() {
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
           {totalItems > 0 && (
             <Link to="/customer/cart" className="btn btn-primary btn-sm">
-              🛒 View Cart ({totalItems})
+                View Cart ({totalItems})
             </Link>
           )}
           <button
@@ -208,15 +209,15 @@ export default function MenuBrowse() {
       {scopeConflict && (
         <div className="scope-mismatch-banner" role="alert">
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-            <span style={{ fontSize: '1.25rem' }}>⚠️</span>
+            <span style={{ fontSize: '1.25rem' }}> </span>
             <div style={{ flex: 1 }}>
               <strong style={{ display: 'block', marginBottom: '0.25rem' }}>
                 Cart contains items from another counter or canteen
               </strong>
               <p style={{ margin: 0, fontSize: '0.875rem' }}>
-                Your cart currently contains items from{' '}
+                Your cart has items from{' '}
                 <strong>{scopeConflict.currentScope?.canteenName || 'another canteen'}</strong> &bull;{' '}
-                <strong>Counter #{scopeConflict.currentScope?.counterNumber || ''}</strong>.
+                <strong>Counter {scopeConflict.currentScope?.counterNumber || ''}</strong>.
                 Orders can only be placed from a single counter and active session at a time.
               </p>
               <div className="scope-mismatch-actions">
@@ -244,21 +245,21 @@ export default function MenuBrowse() {
       {isLoading && (
         <div className="state-container">
           <div className="loading-spinner"></div>
-          <p className="state-desc">Loading food items and category catalog...</p>
+          <p className="state-desc">Loading menu...</p>
         </div>
       )}
 
       {/* Error State with Retry */}
       {!isLoading && errorMessage && (
         <div className="state-container">
-          <span className="state-icon">⚠️</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Unable to Load Menu</h4>
           <p className="state-desc">{errorMessage}</p>
           <button
             onClick={() => fetchMenuData()}
             className="btn btn-primary btn-sm"
           >
-            Retry Connection
+            Retry
           </button>
         </div>
       )}
@@ -272,18 +273,18 @@ export default function MenuBrowse() {
               <div className="canteen-banner-info">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                   <h2 className="canteen-banner-title">
-                    {counter?.name || `Counter #${counterId}`} Menu
+                    {counterDisplayName(counter) || `Counter ${counterId}`} Menu
                   </h2>
                   <span className="counter-number-badge">
-                    Counter #{counter?.counter_number || counterId}
+                    Counter {counter?.counter_number || counterId}
                   </span>
                 </div>
                 <div className="canteen-banner-chips">
                   <span className="canteen-meta-item">
-                    🍽️ {canteen?.name} ({canteen?.code})
+                      {canteen?.name} ({canteen?.code})
                   </span>
                   <span className="canteen-meta-item">
-                    📍 {canteen?.location || 'Campus Location'}
+                      {canteen?.location || 'Campus Location'}
                   </span>
                   <span
                     className={`order-acceptance-badge ${
@@ -291,8 +292,8 @@ export default function MenuBrowse() {
                     }`}
                   >
                     {isAcceptingOrders
-                      ? '● Counter Accepting Orders'
-                      : '○ Counter Closed for Ordering'}
+                      ? 'Accepting orders'
+                      : 'Closed for orders'}
                   </span>
                 </div>
               </div>
@@ -302,9 +303,7 @@ export default function MenuBrowse() {
           {/* Counter Order Acceptance Notice */}
           {!isAcceptingOrders && (
             <div className="alert-notice alert-danger" style={{ marginBottom: '1.5rem' }}>
-              <strong>Notice:</strong> This counter is currently closed for live ordering{' '}
-              {activeSession ? `(${activeSession.status} session)` : '(no active session)'}.
-              You may browse food items and preparation details, but items cannot be added to cart at this time.
+              Orders are closed at this counter{activeSession ? ` (${activeSession.status.toLowerCase()} session)` : ' (no active session)'}. You can still browse the menu.
             </div>
           )}
 
@@ -313,6 +312,7 @@ export default function MenuBrowse() {
             <div className="category-filter-bar">
               <button
                 type="button"
+                aria-pressed={selectedCategoryId === null}
                 className={`category-pill-btn ${selectedCategoryId === null ? 'active' : ''}`}
                 onClick={() => setSelectedCategoryId(null)}
               >
@@ -322,6 +322,7 @@ export default function MenuBrowse() {
                 <button
                   key={cat.id}
                   type="button"
+                  aria-pressed={selectedCategoryId === cat.id}
                   className={`category-pill-btn ${
                     selectedCategoryId === cat.id ? 'active' : ''
                   }`}
@@ -333,11 +334,12 @@ export default function MenuBrowse() {
             </div>
 
             <div className="search-input-wrapper">
-              <span className="search-icon">🔍</span>
+              <span className="search-icon"> </span>
               <input
                 type="text"
                 className="search-input"
-                placeholder="Search food items..."
+                aria-label="Search menu items"
+                placeholder="Search menu items..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -347,12 +349,12 @@ export default function MenuBrowse() {
           {/* Empty Menu State */}
           {menuItems.length === 0 ? (
             <div className="state-container">
-              <span className="state-icon">🍜</span>
+              <span className="state-icon"> </span>
               <h4 className="state-title">No Menu Items Available</h4>
               <p className="state-desc">
                 {selectedCategoryId
                   ? 'No items found in this category for this counter.'
-                  : 'There are currently no food items listed for this counter.'}
+                  : 'No menu items are available at this counter.'}
               </p>
               {selectedCategoryId && (
                 <button
@@ -366,8 +368,8 @@ export default function MenuBrowse() {
           ) : filteredItems.length === 0 ? (
             /* Empty Search Results */
             <div className="state-container">
-              <span className="state-icon">🔎</span>
-              <h4 className="state-title">No Matching Food Items</h4>
+              <span className="state-icon"> </span>
+              <h4 className="state-title">No items found</h4>
               <p className="state-desc">
                 No items matched your search &ldquo;{searchQuery}&rdquo;.
               </p>
@@ -391,16 +393,23 @@ export default function MenuBrowse() {
                     {/* Media Thumbnail */}
                     <div className="menu-card-image-box">
                       {item.image_url ? (
+                        <>
                         <img
                           src={item.image_url}
                           alt={item.name}
                           className="menu-card-img"
+                          loading="lazy"
+                          decoding="async"
                           onError={(e) => {
-                            e.currentTarget.style.display = 'none';
+                            e.currentTarget.hidden = true;
+                            const fallback = e.currentTarget.nextElementSibling;
+                            if (fallback) fallback.hidden = false;
                           }}
                         />
+                        <span className="menu-card-placeholder-icon" hidden aria-hidden="true">◉</span>
+                        </>
                       ) : (
-                        <span className="menu-card-placeholder-icon">🍲</span>
+                        <span className="menu-card-placeholder-icon"> </span>
                       )}
                     </div>
 
@@ -419,9 +428,9 @@ export default function MenuBrowse() {
 
                       <div className="menu-item-meta-row">
                         {item.preparation_time_minutes ? (
-                          <span>⏱️ {item.preparation_time_minutes} mins prep</span>
+                          <span>  {item.preparation_time_minutes} mins prep</span>
                         ) : (
-                          <span>⏱️ Freshly prepared</span>
+                          <span>  Freshly prepared</span>
                         )}
                         <span
                           className={`status-pill ${
@@ -447,15 +456,12 @@ export default function MenuBrowse() {
                           width: '100%',
                         }}
                       >
-                        <span className="text-xs text-muted">
-                          Counter #{counter?.counter_number || counterId}
-                        </span>
                         <Link
                           to={`/customer/canteens/${canteenId}/counters/${counterId}/menu/items/${item.id}`}
                           className="btn btn-subtle btn-sm"
                           style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
                         >
-                          Details &rarr;
+                          Details
                         </Link>
                       </div>
 
@@ -491,31 +497,31 @@ export default function MenuBrowse() {
             bottom: '1.5rem',
             right: '1.5rem',
             zIndex: 100,
-            backgroundColor: '#0284c7',
-            color: '#ffffff',
+            backgroundColor: 'var(--sqms-brand)',
+            color: 'var(--sqms-brand-on)',
             padding: '0.75rem 1.25rem',
             borderRadius: '50px',
-            boxShadow: '0 10px 25px -5px rgba(2, 132, 199, 0.5)',
+            boxShadow: '0 10px 25px -5px color-mix(in srgb, var(--sqms-brand) 35%, transparent)',
             display: 'flex',
             alignItems: 'center',
             gap: '1.25rem',
           }}
         >
           <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>
-            🛒 {totalItems} {totalItems === 1 ? 'item' : 'items'} &bull; ₹{estimatedTotal.toFixed(2)}
+              {totalItems} {totalItems === 1 ? 'item' : 'items'} &bull; ₹{estimatedTotal.toFixed(2)}
           </span>
           <Link
             to="/customer/cart"
             className="btn btn-sm"
             style={{
               backgroundColor: '#ffffff',
-              color: '#0284c7',
+              color: 'var(--sqms-brand)',
               fontWeight: 700,
               borderRadius: '25px',
               padding: '0.35rem 0.85rem',
             }}
           >
-            Review Cart &rarr;
+            Review Cart
           </Link>
         </div>
       )}

@@ -11,6 +11,7 @@ Provides:
 
 import json
 import logging
+import time
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
 from jose import JWTError
 from sqlalchemy import select
@@ -26,6 +27,13 @@ from app.database import get_db
 from app.models.enums import StaffRole, UserRole
 from app.models.user import CanteenStaff, User
 from app.schemas.websocket import WebSocketTicketResponse
+from app.observability.metrics import (
+    WS_HANDSHAKE_DURATION,
+    WS_MESSAGES_RECEIVED,
+    WS_TICKET_REJECTIONS,
+    safe_ws_category,
+)
+from app.observability.websocket import observe_websocket_send
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +74,30 @@ async def _handle_websocket_connection(
     """
     Internal handler for WebSocket authentication and lifecycle management.
     """
+    handshake_started = time.perf_counter()
+    handshake_recorded = False
+
+    def record_handshake(outcome: str) -> None:
+        nonlocal handshake_recorded
+        if not handshake_recorded:
+            WS_HANDSHAKE_DURATION.labels(outcome=outcome).observe(time.perf_counter() - handshake_started)
+            handshake_recorded = True
+
+    async def reject(reason: str, code: int, message: str) -> None:
+        allowed_reasons = {
+            "missing_ticket", "invalid_ticket", "invalid_subject", "replay", "user_not_found",
+            "inactive_user", "assignment_denied", "authorization_unavailable", "rate_limited",
+            "rate_limit_unavailable", "other",
+        }
+        label = reason if reason in allowed_reasons else "other"
+        WS_TICKET_REJECTIONS.labels(reason=label).inc()
+        record_handshake("rejected")
+        await websocket.close(code=code, reason=message)
+
+    async def send_json(payload: dict) -> None:
+        async with observe_websocket_send(safe_ws_category(payload.get("type"))):
+            await websocket.send_json(payload)
+
     client_ip = trusted_client_ip(
         websocket.client.host if websocket.client else None,
         websocket.headers.get("x-forwarded-for"),
@@ -82,10 +114,10 @@ async def _handle_websocket_connection(
                 "websocket", identities, settings.RATE_LIMIT_WEBSOCKET_PER_MINUTE
             )
         except RuntimeError:
-            await websocket.close(code=1013, reason="Connection protection unavailable")
+            await reject("rate_limit_unavailable", 1013, "Connection protection unavailable")
             return False
         if not allowed:
-            await websocket.close(code=1013, reason="Connection rate limit exceeded")
+            await reject("rate_limited", 1013, "Connection rate limit exceeded")
             return False
         return True
 
@@ -93,25 +125,19 @@ async def _handle_websocket_connection(
     if not ticket or not isinstance(ticket, str) or not ticket.strip():
         if not await count_attempt():
             return
-        logger.warning("Rejected WebSocket connection: missing ticket query parameter.")
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="Missing authentication ticket",
-        )
+        logger.warning("Rejected WebSocket handshake", extra={"outcome": "missing_ticket"})
+        await reject("missing_ticket", status.WS_1008_POLICY_VIOLATION, "Missing authentication ticket")
         return
 
     # 2. Decode and validate ticket claims
     clean_ticket = ticket.strip()
     try:
         payload = decode_websocket_ticket(clean_ticket)
-    except JWTError as exc:
+    except JWTError:
         if not await count_attempt():
             return
-        logger.warning("Rejected WebSocket connection: invalid/expired ticket (%s)", exc)
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="Invalid or expired authentication ticket",
-        )
+        logger.warning("Rejected WebSocket handshake", extra={"outcome": "invalid_ticket"})
+        await reject("invalid_ticket", status.WS_1008_POLICY_VIOLATION, "Invalid or expired authentication ticket")
         return
 
     # 2b. Validate the signed ticket subject before applying the shared
@@ -122,11 +148,8 @@ async def _handle_websocket_connection(
     try:
         user_id = int(sub)
     except (TypeError, ValueError):
-        logger.warning("Rejected WebSocket connection: malformed subject claim in ticket.")
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="Malformed ticket subject",
-        )
+        logger.warning("Rejected WebSocket handshake", extra={"outcome": "invalid_subject"})
+        await reject("invalid_subject", status.WS_1008_POLICY_VIOLATION, "Malformed ticket subject")
         return
 
     if not await count_attempt(user_id):
@@ -138,32 +161,27 @@ async def _handle_websocket_connection(
     exp = payload.get("exp")
     ticket_consumed = await redis_manager.consume_ticket(jti, exp)
     if not ticket_consumed:
-        logger.warning("Rejected WebSocket connection: ticket jti=%s has already been consumed.", jti)
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="Authentication ticket has already been used",
-        )
+        logger.warning("Rejected WebSocket handshake", extra={"outcome": "ticket_replay"})
+        await reject("replay", status.WS_1008_POLICY_VIOLATION, "Authentication ticket has already been used")
         return
 
     # 4. Verify user exists and is active in PostgreSQL
     stmt = select(User).where(User.id == user_id)
-    result = await db.execute(stmt)
+    try:
+        result = await db.execute(stmt)
+    except Exception:
+        record_handshake("error")
+        raise
     user = result.scalar_one_or_none()
 
     if user is None:
-        logger.warning("Rejected WebSocket connection: user_id=%s does not exist.", user_id)
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="User not found",
-        )
+        logger.warning("Rejected WebSocket handshake", extra={"outcome": "user_not_found"})
+        await reject("user_not_found", status.WS_1008_POLICY_VIOLATION, "User not found")
         return
 
     if not user.is_active:
-        logger.warning("Rejected WebSocket connection: user_id=%s is inactive.", user_id)
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="User account is inactive",
-        )
+        logger.warning("Rejected WebSocket handshake", extra={"outcome": "inactive_user"})
+        await reject("inactive_user", status.WS_1008_POLICY_VIOLATION, "User account is inactive")
         return
 
     if user.role in (UserRole.STAFF, UserRole.CANTEEN_ADMIN):
@@ -176,59 +194,70 @@ async def _handle_websocket_connection(
         try:
             assignment_id = (await db.execute(assignment_stmt.limit(1))).scalar_one_or_none()
         except Exception:
-            await websocket.close(code=1013, reason="Authorization verification unavailable")
+            record_handshake("error")
+            await reject("authorization_unavailable", 1013, "Authorization verification unavailable")
             return
         if assignment_id is None:
-            await websocket.close(
-                code=status.WS_1008_POLICY_VIOLATION,
-                reason="No active staff assignment",
-            )
+            await reject("assignment_denied", status.WS_1008_POLICY_VIOLATION, "No active staff assignment")
             return
+
+    # The database dependency is needed only for ticket-subject and assignment
+    # authorization. Release its connection before this long-lived socket loop;
+    # retaining an AsyncSession here can exhaust the bounded request pool when
+    # many clients stay connected.
+    await db.close()
 
     # 5. Accept and register connection
     await connection_manager.connect(websocket, user_id)
+    record_handshake("accepted")
 
-    # 6. Send connection acknowledgement
-    await websocket.send_json({
-        "type": "connected",
-        "user_id": user_id,
-    })
-
-    # 7. Main message loop
+    disconnect_reason = "unexpected"
     try:
+        # 6. Send connection acknowledgement
+        await send_json({
+            "type": "connected",
+            "user_id": user_id,
+        })
+
+        # 7. Main message loop
         while True:
             raw_text = await websocket.receive_text()
             try:
                 msg = json.loads(raw_text)
             except Exception:
-                await websocket.send_json({
+                WS_MESSAGES_RECEIVED.labels(category="error").inc()
+                await send_json({
                     "type": "error",
                     "message": "Invalid JSON format",
                 })
                 continue
 
             if not isinstance(msg, dict):
-                await websocket.send_json({
+                WS_MESSAGES_RECEIVED.labels(category="error").inc()
+                await send_json({
                     "type": "error",
                     "message": "Message payload must be a JSON object",
                 })
                 continue
 
             msg_type = msg.get("type")
+            WS_MESSAGES_RECEIVED.labels(category=safe_ws_category(msg_type)).inc()
             if msg_type == "ping":
-                await websocket.send_json({"type": "pong"})
+                await send_json({"type": "pong"})
             else:
-                await websocket.send_json({
+                await send_json({
                     "type": "unknown_message_type",
                     "received_type": msg_type,
                 })
 
     except WebSocketDisconnect:
-        logger.debug("WebSocket client disconnected normally: user_id=%s", user_id)
+        disconnect_reason = "normal"
+        logger.debug("WebSocket client disconnected normally")
     except Exception as exc:
-        logger.warning("WebSocket exception for user_id=%s: %s", user_id, exc)
+        disconnect_reason = "unexpected"
+        logger.warning("WebSocket handling failed", extra={"exception_type": type(exc).__name__})
     finally:
-        await connection_manager.disconnect(websocket, user_id)
+        await connection_manager.disconnect(websocket, user_id, reason=disconnect_reason)
 
 
 @ws_router.websocket("/ws")

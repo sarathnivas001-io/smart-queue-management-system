@@ -13,6 +13,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useAdmin } from '../../context/AdminContext.jsx';
 import { menuService } from '../../services/menuService.js';
@@ -83,20 +85,6 @@ export default function EditMenuItemModal({
     }
   }, [isOpen, item, canteenId]);
 
-  // Escape key handler
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
-
   if (!isOpen || !item) return null;
 
   // Safe image URL check
@@ -131,7 +119,7 @@ export default function EditMenuItemModal({
 
     // 4. Counter validation (must be manageable)
     if (!counterId) {
-      errs.counterId = 'Please select a fulfillment counter.';
+      errs.counterId = 'Select a counter.';
     } else if (!canManageCounter(counterId)) {
       errs.counterId = 'You do not have management authority for the selected destination counter.';
     }
@@ -217,7 +205,7 @@ export default function EditMenuItemModal({
           err.message || `A menu item with name "${name.trim()}" already exists for the target counter.`
         );
       } else if (err.status === 403) {
-        setSubmitError('Permission denied: You do not have manager authority over this counter configuration.');
+        setSubmitError('You need manager access to this counter.');
       } else if (err.status === 404) {
         setSubmitError('Menu item not found or does not belong to this canteen.');
       } else if (err.status === 400 || err.status === 422) {
@@ -231,21 +219,15 @@ export default function EditMenuItemModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && !isSubmitting && onClose()}>
-      <div
-        className="modal-container max-w-lg w-full animate-scale-up"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="edit-item-title"
-      >
+    <ModalShell size="large" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="edit-item-title">
         <div className="modal-header">
           <div className="flex items-center gap-2">
-            <span className="text-xl">✏️</span>
+            <AppIcon name="edit" size={20} />
             <div>
               <h3 id="edit-item-title" className="modal-title font-bold text-lg">
                 Edit Menu Item
               </h3>
-              <span className="text-xs text-muted">Item ID #{item.id}</span>
+              <span className="text-xs text-muted">Item ID {item.id}</span>
             </div>
           </div>
           <button
@@ -259,7 +241,7 @@ export default function EditMenuItemModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="modal-body space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+        <form onSubmit={handleSubmit} className="modal-body space-y-4">
           {submitError && (
             <div className="alert alert-error text-xs p-3 rounded-lg border border-red-500/40 bg-red-500/10">
               <span className="font-semibold">Error:</span> {submitError}
@@ -269,7 +251,7 @@ export default function EditMenuItemModal({
           {!hasOriginalCounterAccess && (
             <div className="alert alert-error text-xs p-3 rounded-lg border border-red-500/40 bg-red-500/10">
               <span>
-                🔒 Permission restricted: You do not have manager authority over this item's counter (Counter #{item.counter_id}).
+                  Permission restricted: You do not have manager authority over this item's counter (Counter {item.counter_id}).
                 Only authorized counter managers can edit this item.
               </span>
             </div>
@@ -298,7 +280,7 @@ export default function EditMenuItemModal({
             {errors.name ? (
               <span className="text-error text-xs mt-1 block">{errors.name}</span>
             ) : (
-              <span className="text-xs text-muted mt-1 block">Maximum 150 characters. Unique per counter.</span>
+              <span className="text-xs text-muted mt-1 block">Max 150 characters; unique to this counter.</span>
             )}
           </div>
 
@@ -335,7 +317,7 @@ export default function EditMenuItemModal({
             {/* Counter Scope */}
             <div className="form-group">
               <label htmlFor="edit-item-counter-select" className="form-label font-medium text-sm">
-                Fulfillment Counter <span className="text-red-500">*</span>
+                Counter <span className="text-red-500">*</span>
               </label>
               <select
                 id="edit-item-counter-select"
@@ -351,7 +333,7 @@ export default function EditMenuItemModal({
                 <option value="">-- Select Counter --</option>
                 {manageableCounters.map((ctr) => (
                   <option key={ctr.id} value={ctr.id}>
-                    Counter #{ctr.counter_number} — {ctr.name} {!ctr.is_active ? '(Inactive)' : ''}
+                    Counter {ctr.counter_number} — {ctr.name} {!ctr.is_active ? '(Inactive)' : ''}
                   </option>
                 ))}
               </select>
@@ -368,8 +350,8 @@ export default function EditMenuItemModal({
               <label htmlFor="edit-item-price-input" className="form-label font-medium text-sm">
                 Price (₹) <span className="text-red-500">*</span>
               </label>
-              <div className="relative">
-                <span className="absolute left-3 top-2 text-sm text-muted">₹</span>
+              <div className="input-prefix">
+                <span aria-hidden="true">₹</span>
                 <input
                   id="edit-item-price-input"
                   type="text"
@@ -388,7 +370,7 @@ export default function EditMenuItemModal({
               {errors.price ? (
                 <span className="text-error text-xs mt-1 block">{errors.price}</span>
               ) : (
-                <span className="text-xs text-muted mt-1 block">Authoritative Decimal monetary value.</span>
+                <span className="text-xs text-muted mt-1 block">Price in rupees.</span>
               )}
             </div>
 
@@ -414,7 +396,7 @@ export default function EditMenuItemModal({
               {errors.prepTime ? (
                 <span className="text-error text-xs mt-1 block">{errors.prepTime}</span>
               ) : (
-                <span className="text-xs text-muted mt-1 block">Estimated kitchen prep time (optional).</span>
+                <span className="text-xs text-muted mt-1 block">Prep time (optional).</span>
               )}
             </div>
           </div>
@@ -480,8 +462,8 @@ export default function EditMenuItemModal({
                       onError={() => setImageLoadError(true)}
                     />
                   ) : (
-                    <span className="text-xl text-muted" title="Image failed to load">
-                      ⚠️
+                    <span className="menu-item-image-fallback" title="Image preview unavailable">
+                      <span aria-hidden="true">Preview</span>
                     </span>
                   )}
                 </div>
@@ -545,7 +527,6 @@ export default function EditMenuItemModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

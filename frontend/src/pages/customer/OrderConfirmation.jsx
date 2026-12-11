@@ -50,7 +50,7 @@ export default function OrderConfirmation() {
       } catch (err) {
         if (err.name === 'AbortError') return;
         setErrorMessage(
-          err.message || 'Unable to retrieve order details. Please verify your connection.'
+          err.message || 'Could not load order details. Check your connection and try again.'
         );
       } finally {
         setIsLoading(false);
@@ -65,7 +65,7 @@ export default function OrderConfirmation() {
   }, [orderId, order, token]);
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-customer-page sqms-confirmation-page">
       {/* Top Toolbar */}
       <div className="discovery-toolbar">
         <Link to="/customer" className="btn btn-subtle btn-sm">
@@ -80,14 +80,14 @@ export default function OrderConfirmation() {
       {isLoading && (
         <div className="state-container">
           <div className="loading-spinner"></div>
-          <p className="state-desc">Loading order confirmation and allocated queue token...</p>
+          <p className="state-desc">Loading order...</p>
         </div>
       )}
 
       {/* Error State */}
       {!isLoading && errorMessage && (
         <div className="state-container">
-          <span className="state-icon">⚠️</span>
+          <span className="state-icon"> </span>
           <h4 className="state-title">Unable to Find Order</h4>
           <p className="state-desc">{errorMessage}</p>
           <Link to="/customer" className="btn btn-primary btn-sm">
@@ -101,12 +101,12 @@ export default function OrderConfirmation() {
         <div className="confirmation-container">
           {/* Hero Card */}
           <div className="confirmation-hero-card">
-            <span style={{ fontSize: '2.5rem' }}>🎉</span>
+            <span style={{ fontSize: '2.5rem' }}> </span>
             <h2 style={{ fontSize: '1.75rem', fontWeight: 800, margin: '0.5rem 0' }}>
               Order Confirmed!
             </h2>
             <p className="text-muted" style={{ margin: 0, fontSize: '0.95rem' }}>
-              Your order has been placed successfully and queued for fulfillment.
+              Your order is confirmed.
             </p>
 
             {/* Replay Notice (if idempotent submission was replayed) */}
@@ -117,34 +117,34 @@ export default function OrderConfirmation() {
                   marginTop: '0.75rem',
                   padding: '0.3rem 0.8rem',
                   borderRadius: '20px',
-                  backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                  border: '1px solid rgba(56, 189, 248, 0.3)',
-                  color: '#38bdf8',
+                  backgroundColor: 'var(--sqms-info-bg)',
+                  border: '1px solid var(--sqms-info-border)',
+                  color: 'var(--sqms-info-text)',
                   fontSize: '0.75rem',
                   fontWeight: 600,
                 }}
               >
-                ℹ️ Idempotent Submission: Original order retrieved without duplicate token.
+                  This order was already placed. Showing the original order.
               </div>
             )}
 
             {/* Queue Token Hero Badge */}
             <div className="token-hero-badge">
-              <span className="token-hero-label">Your Allocated Queue Token</span>
-              <span className="token-hero-number">#{order.token_number}</span>
+              <span className="token-hero-label">Your token</span>
+              <span className="token-hero-number">{order.token_number}</span>
             </div>
 
             {/* Official Order Identification */}
             <div className="confirmation-order-num">
-              Order Number: <strong>{order.order_number}</strong>
+              Order <strong>{order.order_number}</strong>
             </div>
 
             <div style={{ marginTop: '0.75rem', display: 'flex', justifyContent: 'center', gap: '0.5rem' }}>
               <span className="status-pill healthy" style={{ textTransform: 'uppercase' }}>
-                Status: {order.status}
+                Status: {order.status.replaceAll('_', ' ').toLowerCase()}
               </span>
               <span className="canteen-code-pill">
-                Counter #{order.counter_id}
+                Counter {order.counter_id}
               </span>
             </div>
           </div>
@@ -185,7 +185,7 @@ export default function OrderConfirmation() {
                 );
               })
             ) : (
-              <p className="text-muted text-sm">No item line snapshots recorded.</p>
+              <p className="text-muted text-sm">Order items are unavailable.</p>
             )}
 
             {/* Special Instructions if present */}
@@ -215,7 +215,7 @@ export default function OrderConfirmation() {
                 borderTop: '1px solid rgba(255, 255, 255, 0.08)',
               }}
             >
-              <span style={{ fontSize: '1.05rem', fontWeight: 600 }}>Total Paid / Billed</span>
+              <span style={{ fontSize: '1.05rem', fontWeight: 600 }}>Order total</span>
               <span
                 style={{
                   fontSize: '1.5rem',
@@ -243,7 +243,7 @@ export default function OrderConfirmation() {
               className="btn btn-primary btn-lg"
               style={{ textAlign: 'center', width: '100%' }}
             >
-              Track Live Order &amp; Queue Status &rarr;
+              Track order
             </Link>
 
             <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>

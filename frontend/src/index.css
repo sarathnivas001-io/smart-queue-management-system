@@ -216,14 +216,14 @@
 .stepper-step.completed .stepper-node {
   background-color: var(--color-primary);
   border-color: var(--color-primary);
-  color: #0f172a;
+  color: var(--sqms-brand-on);
 }
 
 .stepper-step.active .stepper-node {
-  background-color: #0284c7;
+  background-color: var(--sqms-brand);
   border-color: var(--color-primary);
-  color: #ffffff;
-  box-shadow: 0 0 15px rgba(56, 189, 248, 0.5);
+  color: var(--sqms-brand-on);
+  box-shadow: 0 0 15px color-mix(in srgb, var(--sqms-brand) 45%, transparent);
   animation: pulse-node 1.5s infinite alternate;
 }
 
@@ -864,8 +864,8 @@
 }
 
 .btn-accent {
-  background: linear-gradient(135deg, #0284c7 0%, #38bdf8 100%);
-  color: #0f172a;
+  background: linear-gradient(135deg, var(--sqms-brand-hover) 0%, var(--sqms-brand) 100%);
+  color: var(--sqms-brand-on);
 }
 
 .btn-success {

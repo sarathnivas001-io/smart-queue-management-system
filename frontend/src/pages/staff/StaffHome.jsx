@@ -3,24 +3,22 @@ import { Link } from 'react-router-dom';
 
 export default function StaffHome() {
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-ops-page sqms-staff-page">
       <div className="portal-content-header">
-        <h2 className="portal-content-title">Staff Counter Operations</h2>
+        <h2 className="portal-content-title">Staff workspace</h2>
         <p className="portal-content-subtitle">
-          Manage live counter queues, advance tokens, and complete customer orders.
+          Manage queues and orders.
         </p>
       </div>
 
       <div className="portal-cards-grid">
         <div className="portal-card-box">
           <h3 className="card-box-title">Serving Counter</h3>
-          <p className="card-box-desc">Currently assigned counter session details.</p>
-          <span className="status-pill checking">Session Ready</span>
+          <span className="status-pill checking">Ready</span>
         </div>
 
         <div className="portal-card-box">
-          <h3 className="card-box-title">Serving Token</h3>
-          <p className="card-box-desc">Current serving token and waiting queue count.</p>
+          <h3 className="card-box-title">Now serving</h3>
           <div className="token-display">
             <span className="token-number">--</span>
             <span className="token-label">Waiting: 0</span>
@@ -29,9 +27,8 @@ export default function StaffHome() {
 
         <div className="portal-card-box">
           <h3 className="card-box-title">Next Customer</h3>
-          <p className="card-box-desc">Advance serving queue to next token.</p>
           <button className="btn btn-primary btn-sm" disabled>
-            Advance Queue &rarr;
+            Serve next
           </button>
         </div>
       </div>

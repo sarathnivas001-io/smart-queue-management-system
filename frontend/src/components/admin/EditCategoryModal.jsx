@@ -10,6 +10,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import AppIcon from '../AppIcon.jsx';
+import ModalShell from '../ModalShell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { menuService } from '../../services/menuService.js';
 
@@ -51,20 +53,6 @@ export default function EditCategoryModal({ isOpen, category, onClose, onSuccess
       }, 50);
     }
   }, [isOpen, category, canteenId]);
-
-  // Escape key handler
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen || !category) return null;
 
@@ -141,21 +129,15 @@ export default function EditCategoryModal({ isOpen, category, onClose, onSuccess
   };
 
   return (
-    <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && !isSubmitting && onClose()}>
-      <div
-        className="modal-container max-w-md w-full animate-scale-up"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="edit-category-title"
-      >
+    <ModalShell size="small" onClose={onClose} disableDismiss={isSubmitting} ariaLabelledBy="edit-category-title">
         <div className="modal-header">
           <div className="flex items-center gap-2">
-            <span className="text-xl">✏️</span>
+            <AppIcon name="edit" size={20} />
             <div>
               <h3 id="edit-category-title" className="modal-title font-bold text-lg">
                 Edit Category
               </h3>
-              <span className="text-xs text-muted">Category ID #{category.id}</span>
+              <span className="text-xs text-muted">Category ID {category.id}</span>
             </div>
           </div>
           <button
@@ -199,7 +181,7 @@ export default function EditCategoryModal({ isOpen, category, onClose, onSuccess
             {errors.name ? (
               <span className="text-error text-xs mt-1 block">{errors.name}</span>
             ) : (
-              <span className="text-xs text-muted mt-1 block">Maximum 100 characters. Unique within this canteen.</span>
+              <span className="text-xs text-muted mt-1 block">Max 100 characters; unique to this canteen.</span>
             )}
           </div>
 
@@ -258,18 +240,16 @@ export default function EditCategoryModal({ isOpen, category, onClose, onSuccess
           {showDeactivateConfirm && (
             <div className="alert alert-warning text-xs p-3 rounded-lg border border-warning/40 bg-warning/10 space-y-2 animate-fade-in">
               <div className="flex items-center gap-1 font-bold text-warning-dark">
-                <span>⚠️</span>
+                <AppIcon name="alert" size={17} />
                 <span>Confirm Category Deactivation</span>
               </div>
               <p>
                 Deactivating category <strong>"{category.name}"</strong> has the following verified effects:
               </p>
               <ul className="list-disc pl-4 space-y-1 text-muted">
-                <li>This category will immediately disappear from customer menu browsing.</li>
-                <li>Associated menu items will be hidden from customer browse and cannot be newly ordered.</li>
-                <li><strong>Existing orders unaffected:</strong> Pre-existing orders containing items from this category remain valid and fulfilled normally.</li>
-                <li><strong>No items deleted:</strong> Individual menu items and their availability configurations remain intact.</li>
-                <li><strong>Reversible:</strong> You can reactivate this category at any time to restore customer visibility.</li>
+                <li>Customers will no longer see this category or its items.</li>
+                <li>Existing orders and menu items are kept.</li>
+                <li>You can reactivate the category at any time.</li>
               </ul>
               <div className="flex justify-end gap-2 pt-1">
                 <button
@@ -320,7 +300,6 @@ export default function EditCategoryModal({ isOpen, category, onClose, onSuccess
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

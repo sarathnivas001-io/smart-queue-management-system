@@ -16,6 +16,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useStaff } from '../../context/StaffContext.jsx';
 import { staffService } from '../../services/staffService.js';
+import ModalShell from '../../components/ModalShell.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
 
 const STATUS_FILTERS = [
   { id: 'ACTIVE', label: 'All Active' },
@@ -25,6 +27,16 @@ const STATUS_FILTERS = [
   { id: 'COMPLETED', label: 'Completed' },
   { id: 'CANCELLED', label: 'Cancelled' },
 ];
+
+const EMPTY_FILTER_LABELS = {
+  ACTIVE: 'active',
+  ALL: 'orders',
+  PLACED: 'placed',
+  IN_PREPARATION: 'in preparation',
+  READY_FOR_PICKUP: 'ready for pickup',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+};
 
 export default function StaffOrders() {
   const { token } = useAuth();
@@ -162,7 +174,7 @@ export default function StaffOrders() {
       });
 
       setActionSuccess(
-        `Order #${updatedOrder.order_number} (Token #${updatedOrder.token_number}) transitioned to ${updatedOrder.status}!`
+        `Order ${updatedOrder.order_number} (Token ${updatedOrder.token_number}) updated to ${updatedOrder.status}.`
       );
 
       // Reconcile list
@@ -228,13 +240,13 @@ export default function StaffOrders() {
   });
 
   return (
-    <div className="portal-content staff-orders-view">
+    <div className="portal-content staff-orders-view sqms-ops-page sqms-staff-page sqms-staff-orders">
       {/* 1. Header Bar */}
       <div className="portal-content-header staff-header-bar">
         <div>
-          <h2 className="portal-content-title">Kitchen Order Fulfillment</h2>
+          <h2 className="portal-content-title">Kitchen Orders</h2>
           <p className="portal-content-subtitle">
-            Receive incoming orders, update preparation stages, and mark ready for pickup.
+            Prepare orders and mark them ready for pickup.
           </p>
         </div>
 
@@ -250,11 +262,11 @@ export default function StaffOrders() {
             className={`ws-status-badge ${
               isConnected ? 'connected' : isReconnecting ? 'reconnecting' : 'disconnected'
             }`}
-            title={`WebSocket: ${wsStatus}`}
+            title={`Live connection: ${wsStatus}`}
           >
             <span className="ws-dot"></span>
             <span className="ws-status-text">
-              {isConnected ? 'Live WebSocket' : isReconnecting ? 'Reconnecting...' : 'Offline (REST)'}
+              {isConnected ? 'Live' : isReconnecting ? 'Reconnecting...' : 'Offline'}
             </span>
           </div>
 
@@ -265,7 +277,7 @@ export default function StaffOrders() {
             disabled={isLoadingOrders}
             title="Refresh order list"
           >
-            {isLoadingOrders ? 'Refreshing...' : '↻ Refresh Orders'}
+            {isLoadingOrders ? 'Refreshing...' : 'Refresh'}
           </button>
         </div>
       </div>
@@ -307,13 +319,13 @@ export default function StaffOrders() {
             >
               {counters.map((ctr) => (
                 <option key={ctr.id} value={ctr.id}>
-                  Counter #{ctr.counter_number} — {ctr.name}
+                  Counter {ctr.counter_number} — {ctr.name}
                 </option>
               ))}
             </select>
           ) : (
             <span className="selector-static-badge">
-              Counter #{selectedCounter?.counter_number || '—'} — {selectedCounter?.name || '—'}
+              Counter {selectedCounter?.counter_number || '—'} — {selectedCounter?.name || '—'}
             </span>
           )}
         </div>
@@ -348,11 +360,11 @@ export default function StaffOrders() {
       {/* 3. Inactive Session Warning */}
       {!activeSession && !isLoadingSession && (
         <div className="inactive-session-alert">
-          <div className="alert-icon">⚠️</div>
+          <div className="alert-icon"><AppIcon name="alert" size={18} /></div>
           <div className="alert-content">
-            <h4>No Active Service Session</h4>
+            <h4>No Active Session</h4>
             <p>
-              Please activate a counter session before kitchen orders can be processed.
+              Start a counter session before processing orders or calling tokens.
             </p>
           </div>
         </div>
@@ -366,6 +378,7 @@ export default function StaffOrders() {
               key={tab.id}
               type="button"
               className={`filter-tab-btn ${activeFilter === tab.id ? 'active' : ''}`}
+              aria-pressed={activeFilter === tab.id}
               onClick={() => setActiveFilter(tab.id)}
             >
               {tab.label}
@@ -374,10 +387,12 @@ export default function StaffOrders() {
         </div>
 
         <div className="search-box">
+          <label className="sqms-sr-only" htmlFor="staff-order-search">Search orders</label>
           <input
+            id="staff-order-search"
             type="text"
             className="form-input search-input"
-            placeholder="Search by token #, order #, or item..."
+            placeholder="Search tokens, orders or items..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -397,15 +412,17 @@ export default function StaffOrders() {
       {isLoadingOrders ? (
         <div className="loading-state">
           <div className="loading-spinner"></div>
-          <p>Loading session orders...</p>
+          <p>Loading orders...</p>
         </div>
       ) : filteredOrders.length === 0 ? (
-        <div className="empty-state-card">
-          <p className="empty-state-text">
-            {searchQuery
-              ? `No orders matching "${searchQuery}"`
-              : `No orders found in status "${activeFilter}"`}
-          </p>
+        <div className="empty-state-card staff-orders-empty" role="status" aria-live="polite">
+          <span className="staff-orders-empty-icon" aria-hidden="true">⌕</span>
+          <h3>{searchQuery ? 'No matching orders' : `No ${EMPTY_FILTER_LABELS[activeFilter] || 'matching'} orders`}</h3>
+          <p>{searchQuery
+            ? `No orders match “${searchQuery}”. Try a different token, order number or item name.`
+            : activeFilter === 'ACTIVE'
+              ? 'New orders will appear here when customers place them.'
+              : `There are no ${EMPTY_FILTER_LABELS[activeFilter] || 'matching'} orders for this service session.`}</p>
         </div>
       ) : (
         <div className="orders-cards-container">
@@ -422,11 +439,11 @@ export default function StaffOrders() {
                 <div className="staff-order-header">
                   <div className="token-hero-badge-sm">
                     <span className="token-badge-label">TOKEN</span>
-                    <span className="token-badge-num">#{order.token_number}</span>
+                    <span className="token-badge-num">{order.token_number}</span>
                   </div>
 
                   <div className="order-meta-col">
-                    <span className="order-meta-num">Order #{order.order_number}</span>
+                    <span className="order-meta-num">Order {order.order_number}</span>
                     <span className="order-meta-time">
                       Placed: {order.placed_at ? new Date(order.placed_at).toLocaleTimeString() : '—'}
                     </span>
@@ -458,7 +475,7 @@ export default function StaffOrders() {
                       </div>
                       {item.notes && (
                         <div className="item-prep-note">
-                          <span className="prep-note-icon">📝</span>
+                          <span className="prep-note-icon"> </span>
                           <em>"{item.notes}"</em>
                         </div>
                       )}
@@ -484,7 +501,7 @@ export default function StaffOrders() {
                       </div>
                       <div className="expanded-col">
                         <span className="expanded-label">Session ID:</span>
-                        <span className="expanded-val">Session #{order.session_id}</span>
+                        <span className="expanded-val">Session {order.session_id}</span>
                       </div>
                       {order.ready_at && (
                         <div className="expanded-col">
@@ -526,7 +543,7 @@ export default function StaffOrders() {
                 <div className="staff-order-actions">
                   {isCashier ? (
                     <span className="cashier-readonly-note">
-                      🔒 Read-Only (Cashier Mode)
+                        Cashier (view only)
                     </span>
                   ) : (
                     <>
@@ -539,7 +556,7 @@ export default function StaffOrders() {
                             disabled={isUpdating}
                             onClick={() => handleUpdateStatus(order, 'IN_PREPARATION')}
                           >
-                            {isUpdating ? 'Updating...' : 'Start Preparation →'}
+                            {isUpdating ? 'Updating...' : 'Start Preparation'}
                           </button>
                           <button
                             type="button"
@@ -614,18 +631,16 @@ export default function StaffOrders() {
 
       {/* 6. Staff Cancellation Modal */}
       {cancellationTarget && canMutateOrders && (
-        <div className="modal-overlay">
-          <div className="modal-container">
-            <h3 className="modal-title">Cancel Customer Order</h3>
+        <ModalShell size="small" onClose={() => setCancellationTarget(null)} disableDismiss={isSubmittingCancellation} ariaLabelledBy="cancel-order-title">
+          <div className="modal-header"><h3 id="cancel-order-title" className="modal-title">Cancel Order</h3></div>
+          <div className="modal-body">
             <p className="modal-description">
-              Are you sure you want to cancel Order #{cancellationTarget.order_number} (Token #
-              {cancellationTarget.token_number})? This action is terminal and will notify the
-              customer immediately.
+              Cancel order {cancellationTarget.order_number} (token {cancellationTarget.token_number})? This cannot be undone. The customer will be notified.
             </p>
 
             <div className="modal-body-field">
               <label htmlFor="staff-cancellation-reason" className="field-label">
-                Cancellation Reason (Optional, max 255 chars):
+                Reason (optional):
               </label>
               <textarea
                 id="staff-cancellation-reason"
@@ -638,7 +653,7 @@ export default function StaffOrders() {
                 disabled={isSubmittingCancellation}
               />
             </div>
-
+          </div>
             <div className="modal-actions">
               <button
                 type="button"
@@ -657,8 +672,7 @@ export default function StaffOrders() {
                 {isSubmittingCancellation ? 'Cancelling...' : 'Confirm Cancellation'}
               </button>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

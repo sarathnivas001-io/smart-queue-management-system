@@ -40,6 +40,7 @@ from app.core.websocket import connection_manager
 from app.database import get_db
 import app.database as app_database
 from app.main import app as fastapi_app
+from test_support.safety import run_with_app_lifespan
 from app.models.base import Base
 from app.models.canteen import Canteen, Counter
 from app.models.enums import OrderStatus, SessionStatus, StaffRole, UserRole
@@ -706,4 +707,4 @@ async def run_stage8_customer_events_tests():
 
 
 if __name__ == "__main__":
-    asyncio.run(run_stage8_customer_events_tests())
+    asyncio.run(run_with_app_lifespan(fastapi_app, run_stage8_customer_events_tests()))

@@ -20,7 +20,9 @@
 import React, { useState, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
 import { useCart } from '../../hooks/useCart.js';
+import counterDisplayName from '../../utils/counterDisplayName.js';
 import { orderService, generateIdempotencyKey } from '../../services/orderService.js';
 import { getMenuItemDetails } from '../../services/menuService.js';
 
@@ -139,7 +141,7 @@ export default function Cart() {
           const serverItem = availableMap.get(ci.menu_item_id);
           if (!serverItem || !serverItem.is_available) {
             setSubmitError(
-              `"${ci.name}" is currently unavailable. Please remove it from your cart before placing your order.`
+              `"${ci.name}" is unavailable. Remove it before checkout.`
             );
             setIsSubmitting(false);
             return;
@@ -147,7 +149,7 @@ export default function Cart() {
 
           if (serverItem.counter_id && serverItem.counter_id !== scope.counterId) {
             setSubmitError(
-              `"${ci.name}" is no longer served at Counter #${scope.counterNumber || scope.counterId}.`
+              `"${ci.name}" is no longer served at Counter ${scope.counterNumber || scope.counterId}.`
             );
             setIsSubmitting(false);
             return;
@@ -241,7 +243,7 @@ export default function Cart() {
   // Empty Cart State
   if (items.length === 0 || !scope) {
     return (
-      <div className="portal-content">
+      <div className="portal-content sqms-customer-page sqms-cart-page">
         <div className="discovery-toolbar">
           <Link to="/customer" className="btn btn-subtle btn-sm">
             &larr; Back to Canteens
@@ -249,13 +251,13 @@ export default function Cart() {
         </div>
 
         <div className="state-container" style={{ padding: '4rem 2rem' }}>
-          <span className="state-icon">🛒</span>
+          <span className="state-icon"> </span>
           <h3 className="state-title">Your Cart is Empty</h3>
           <p className="state-desc" style={{ maxWidth: '440px', margin: '0.5rem auto 1.5rem' }}>
             Browse campus canteens and counters to select delicious food items and join the live queue.
           </p>
           <Link to="/customer" className="btn btn-primary">
-            Explore Canteens &rarr;
+            Explore Canteens
           </Link>
         </div>
       </div>
@@ -263,7 +265,7 @@ export default function Cart() {
   }
 
   return (
-    <div className="portal-content">
+    <div className="portal-content sqms-customer-page sqms-cart-page">
       {/* Top Breadcrumb Toolbar */}
       <div className="discovery-toolbar">
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -271,9 +273,9 @@ export default function Cart() {
             to={`/customer/canteens/${scope.canteenId}/counters/${scope.counterId}/menu`}
             className="btn btn-subtle btn-sm"
           >
-            &larr; Back to {scope.counterName || 'Counter'} Menu
+            Back to menu
           </Link>
-          <span className="text-muted text-xs">/ Review Order &amp; Cart</span>
+          <span className="text-muted text-xs">/ Review order</span>
         </div>
 
         <div>
@@ -312,13 +314,13 @@ export default function Cart() {
       {/* Scope Details Banner */}
       <div className="cart-scope-banner" style={{ marginBottom: '1.5rem' }}>
         <div className="cart-scope-info">
-          <span style={{ fontSize: '1.25rem' }}>🏬</span>
+          <span style={{ fontSize: '1.25rem' }}> </span>
           <div>
             <div style={{ fontWeight: 700, color: 'var(--color-text-main)', fontSize: '1rem' }}>
-              {scope.canteenName} &bull; Counter #{scope.counterNumber} ({scope.counterName})
+              {scope.canteenName} &bull; Counter {scope.counterNumber} ({counterDisplayName({ counter_number: scope.counterNumber, name: scope.counterName }) || scope.counterName})
             </div>
             <div className="text-xs text-muted" style={{ marginTop: '0.2rem' }}>
-              Service Session: <strong>{scope.sessionName}</strong> &bull; Single-counter queue scope
+              Session: <strong>{scope.sessionName}</strong>
             </div>
           </div>
         </div>
@@ -327,7 +329,7 @@ export default function Cart() {
             className="status-pill healthy"
             style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
           >
-            Active Order Scope
+            Active
           </span>
         </div>
       </div>
@@ -336,12 +338,11 @@ export default function Cart() {
       {submitError && (
         <div className="alert-notice alert-danger" style={{ marginBottom: '1.5rem' }} role="alert">
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-            <span>⚠️</span>
+            <span> </span>
             <div>
-              <strong>Order Submission Failed:</strong> {submitError}
+              <strong>Order failed:</strong> {submitError}
               <div style={{ marginTop: '0.35rem', fontSize: '0.8rem' }}>
-                Your cart and submission key have been preserved. You can safely retry without
-                creating duplicate tokens.
+                Your cart is saved. You can retry safely.
               </div>
             </div>
           </div>
@@ -362,12 +363,12 @@ export default function Cart() {
           role="status"
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-            <span>📢</span>
+            <span> </span>
             <div style={{ flex: 1 }}>
-              <strong style={{ color: '#d97706' }}>Price Update Review:</strong>
+              <strong style={{ color: '#d97706' }}>Price changed</strong>
               <div style={{ marginTop: '0.25rem', fontSize: '0.85rem' }}>{priceNotice}</div>
               <div style={{ marginTop: '0.25rem', fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-                Please review your updated estimated total and click <strong>Place Order</strong> again to confirm your purchase.
+                Review the total, then select <strong>Place Order</strong> again.
               </div>
             </div>
             <button
@@ -409,16 +410,22 @@ export default function Cart() {
                   }}
                 >
                   {item.image_url ? (
+                    <>
                     <img
                       src={item.image_url}
                       alt={item.name}
+                      loading="lazy"
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       onError={(e) => {
-                        e.currentTarget.style.display = 'none';
+                        e.currentTarget.hidden = true;
+                        const fallback = e.currentTarget.nextElementSibling;
+                        if (fallback) fallback.hidden = false;
                       }}
                     />
+                    <span className="sqms-food-placeholder" hidden aria-hidden="true">◉</span>
+                    </>
                   ) : (
-                    <span style={{ fontSize: '1.8rem' }}>🍛</span>
+                    <span style={{ fontSize: '1.8rem' }}> </span>
                   )}
                 </div>
 
@@ -426,13 +433,13 @@ export default function Cart() {
                 <div className="cart-item-details">
                   <div className="cart-item-name">{item.name}</div>
                   <div className="cart-item-unit-price">
-                    Unit Price: ₹{item.price.toFixed(2)} &bull; Item #{item.menu_item_id}
+                    Unit price: ₹{item.price.toFixed(2)}
                   </div>
 
                   <input
                     type="text"
                     className="cart-item-notes-input"
-                    placeholder="Preparation notes (e.g. less salt, extra chutney)..."
+              placeholder="Preparation notes..."
                     maxLength={255}
                     value={item.notes || ''}
                     onChange={(e) => updateItemNotes(item.menu_item_id, e.target.value)}
@@ -449,6 +456,7 @@ export default function Cart() {
                       onClick={() => handleQuantityChange(item.menu_item_id, item.quantity - 1)}
                       disabled={isSubmitting}
                       title="Decrease quantity"
+                      aria-label={`Decrease quantity of ${item.name}`}
                     >
                       -
                     </button>
@@ -459,6 +467,7 @@ export default function Cart() {
                       onClick={() => handleQuantityChange(item.menu_item_id, item.quantity + 1)}
                       disabled={isSubmitting || item.quantity >= 100}
                       title="Increase quantity"
+                      aria-label={`Increase quantity of ${item.name}`}
                     >
                       +
                     </button>
@@ -473,7 +482,7 @@ export default function Cart() {
                     disabled={isSubmitting}
                     title="Remove item from cart"
                   >
-                    🗑️
+                    <AppIcon name="trash" size={16} />
                   </button>
                 </div>
               </div>
@@ -505,7 +514,7 @@ export default function Cart() {
               id="special-instructions"
               className="search-input"
               style={{ width: '100%', minHeight: '75px', resize: 'vertical' }}
-              placeholder="Special instructions for the counter staff (e.g. takeaway packaging, allergy alert)..."
+              placeholder="Instructions for counter staff..."
               maxLength={255}
               value={specialInstructions}
               onChange={(e) => setSpecialInstructions(e.target.value)}
@@ -532,7 +541,7 @@ export default function Cart() {
             <div className="summary-line">
               <span>Counter Destination</span>
               <span style={{ color: 'var(--color-text-main)', fontWeight: 600 }}>
-                Counter #{scope.counterNumber}
+                Counter {scope.counterNumber}
               </span>
             </div>
 
@@ -557,8 +566,7 @@ export default function Cart() {
                 border: '1px solid rgba(255, 255, 255, 0.05)',
               }}
             >
-              ℹ️ <strong>Price Authority Notice:</strong> Displayed total is an estimate. Final
-              authoritative prices and totals are verified and locked by the server at order creation.
+                <strong>Estimated total.</strong> Final prices are confirmed before your order is placed.
             </p>
 
             <button

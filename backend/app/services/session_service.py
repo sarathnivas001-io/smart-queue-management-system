@@ -10,6 +10,7 @@ from app.models.enums import OrderStatus, SessionStatus
 from app.models.order import Order
 from app.models.session import ServiceSession
 from app.schemas.session import ServiceSessionCreate
+from app.observability.metrics import SESSION_CLOSURES, SESSION_OPENINGS
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ async def create_service_session(
 
     try:
         await db.commit()
+        SESSION_OPENINGS.inc()
         await db.refresh(session)
         return session
     except IntegrityError:
@@ -201,6 +203,7 @@ async def close_session(
 
     try:
         await db.commit()
+        SESSION_CLOSURES.inc()
         await db.refresh(locked_session)
         return locked_session
     except Exception as exc:

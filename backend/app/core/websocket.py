@@ -23,6 +23,8 @@ import json
 import logging
 from typing import Any
 from fastapi import WebSocket
+from app.observability.metrics import WS_CONNECTIONS, WS_CONNECTIONS_ACTIVE, WS_DISCONNECTS, safe_ws_category
+from app.observability.websocket import observe_websocket_send
 
 logger = logging.getLogger(__name__)
 
@@ -47,13 +49,10 @@ class ConnectionManager:
             if user_id not in self._connections:
                 self._connections[user_id] = set()
             self._connections[user_id].add(websocket)
-        logger.debug(
-            "Registered WebSocket connection for user_id=%s (user active count=%s)",
-            user_id,
-            len(self._connections[user_id]),
-        )
+        WS_CONNECTIONS.inc()
+        logger.debug("Registered authenticated WebSocket connection")
 
-    async def disconnect(self, websocket: WebSocket, user_id: int) -> None:
+    async def disconnect(self, websocket: WebSocket, user_id: int, reason: str = "normal") -> None:
         """
         Deregisters a WebSocket connection. Safe against duplicate calls.
         Cleans up user key when no active sockets remain for that user.
@@ -62,9 +61,26 @@ class ConnectionManager:
             user_sockets = self._connections.get(user_id)
             if user_sockets and websocket in user_sockets:
                 user_sockets.remove(websocket)
+                removed = True
                 if not user_sockets:
                     self._connections.pop(user_id, None)
-        logger.debug("Deregistered WebSocket connection for user_id=%s", user_id)
+            else:
+                removed = False
+        if removed:
+            WS_DISCONNECTS.labels(reason=_safe_disconnect_reason(reason)).inc()
+        logger.debug("Deregistered WebSocket connection")
+
+    async def disconnect_all(self, code: int = 1001, reason: str = "Server shutdown") -> None:
+        """Close and deregister all local sockets during graceful application shutdown."""
+        async with self._lock:
+            sockets = [(user_id, websocket) for user_id, values in self._connections.items() for websocket in values]
+        for user_id, websocket in sockets:
+            try:
+                await websocket.close(code=code, reason=reason)
+            except Exception as exc:
+                logger.debug("WebSocket shutdown close failed", extra={"exception_type": type(exc).__name__})
+            finally:
+                await self.disconnect(websocket, user_id, reason="shutdown")
 
     async def disconnect_user(self, user_id: int, code: int = 1008, reason: str = "Authorization changed") -> None:
         """Close every local socket after a cross-worker authorization change."""
@@ -74,9 +90,9 @@ class ConnectionManager:
             try:
                 await websocket.close(code=code, reason=reason)
             except Exception as exc:
-                logger.debug("Socket close failed for user_id=%s: %s", user_id, type(exc).__name__)
+                logger.debug("WebSocket close failed", extra={"exception_type": type(exc).__name__})
             finally:
-                await self.disconnect(websocket, user_id)
+                await self.disconnect(websocket, user_id, reason="authorization")
 
     async def send_personal_message(self, message: dict[str, Any] | str, user_id: int) -> None:
         """
@@ -90,14 +106,11 @@ class ConnectionManager:
         dead_sockets: list[WebSocket] = []
         for ws in user_sockets:
             try:
-                await ws.send_text(payload)
+                category = _message_category(message)
+                async with observe_websocket_send(category):
+                    await ws.send_text(payload)
             except Exception as exc:
-                logger.warning(
-                    "Failed to deliver personal message to user_id=%s on socket %s: %s",
-                    user_id,
-                    ws,
-                    exc,
-                )
+                logger.warning("WebSocket personal send failed", extra={"exception_type": type(exc).__name__})
                 dead_sockets.append(ws)
 
         if dead_sockets:
@@ -105,7 +118,9 @@ class ConnectionManager:
                 current_sockets = self._connections.get(user_id)
                 if current_sockets:
                     for dead in dead_sockets:
-                        current_sockets.discard(dead)
+                        if dead in current_sockets:
+                            current_sockets.discard(dead)
+                            WS_DISCONNECTS.labels(reason="delivery_failure").inc()
                     if not current_sockets:
                         self._connections.pop(user_id, None)
 
@@ -125,22 +140,20 @@ class ConnectionManager:
         dead_sockets: list[tuple[int, WebSocket]] = []
         for uid, ws in all_sockets:
             try:
-                await ws.send_text(payload)
+                category = _message_category(message)
+                async with observe_websocket_send(category):
+                    await ws.send_text(payload)
             except Exception as exc:
-                logger.warning(
-                    "Failed to broadcast message to user_id=%s on socket %s: %s",
-                    uid,
-                    ws,
-                    exc,
-                )
+                logger.warning("WebSocket broadcast send failed", extra={"exception_type": type(exc).__name__})
                 dead_sockets.append((uid, ws))
 
         if dead_sockets:
             async with self._lock:
                 for uid, dead in dead_sockets:
                     user_sockets = self._connections.get(uid)
-                    if user_sockets:
+                    if user_sockets and dead in user_sockets:
                         user_sockets.discard(dead)
+                        WS_DISCONNECTS.labels(reason="delivery_failure").inc()
                         if not user_sockets:
                             self._connections.pop(uid, None)
 
@@ -161,3 +174,19 @@ class ConnectionManager:
 
 # Global singleton instance
 connection_manager = ConnectionManager()
+WS_CONNECTIONS_ACTIVE.set_function(connection_manager.get_connection_count)
+
+
+def _safe_disconnect_reason(reason: str) -> str:
+    allowed = {"normal", "unexpected", "authorization", "shutdown", "delivery_failure"}
+    return reason if reason in allowed else "unexpected"
+
+
+def _message_category(message: dict[str, Any] | str) -> str:
+    if isinstance(message, dict):
+        return safe_ws_category(message.get("event_type", message.get("type")))
+    try:
+        parsed = json.loads(message)
+    except (TypeError, ValueError):
+        return "other"
+    return safe_ws_category(parsed.get("event_type", parsed.get("type"))) if isinstance(parsed, dict) else "other"

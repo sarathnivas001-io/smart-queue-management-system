@@ -38,6 +38,12 @@ from app.services.queue_service import (
     ServiceSessionNotFoundError as BaseSessionNotFoundError,
     allocate_next_token,
 )
+from app.observability.metrics import (
+    ORDER_STATUS_TRANSITIONS,
+    ORDER_TRANSACTION_ROLLBACKS,
+    mark_order_committed,
+    observe_order_creation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -218,6 +224,7 @@ def generate_order_number(session_id: int, token_number: int) -> str:
 # ==============================================================================
 
 
+@observe_order_creation
 async def create_order(
     db: AsyncSession,
     user: User,
@@ -509,6 +516,7 @@ async def create_order(
 
         await db.flush()  # Persists items, verifies database constraints
         await db.commit()
+        mark_order_committed()
 
         # Eagerly load relationship so the returned order has loaded items
         stmt_loaded = (
@@ -523,6 +531,7 @@ async def create_order(
 
     except IntegrityError as exc:
         await db.rollback()
+        ORDER_TRANSACTION_ROLLBACKS.inc()
         db.expunge_all()
         err_msg = str(exc.orig) if hasattr(exc, "orig") else str(exc)
 
@@ -575,10 +584,12 @@ async def create_order(
 
     except (OrderCreationError, BaseSessionNotFoundError, BaseSessionNotActiveError):
         await db.rollback()
+        ORDER_TRANSACTION_ROLLBACKS.inc()
         raise
 
     except Exception as exc:
         await db.rollback()
+        ORDER_TRANSACTION_ROLLBACKS.inc()
         logger.error("Unexpected error creating order in session %s: %s", session_id, exc, exc_info=True)
         raise
 
@@ -826,6 +837,7 @@ async def update_order_status(
         order.status = new_status
         await db.flush()
         await db.commit()
+        ORDER_STATUS_TRANSITIONS.labels(from_status=previous_status.value, to_status=new_status.value).inc()
 
         # Eagerly load items for complete response serialization
         stmt_loaded = (

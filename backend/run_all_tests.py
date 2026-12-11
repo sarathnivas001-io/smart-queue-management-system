@@ -92,6 +92,12 @@ def count_checks(output: str):
 
 
 def main():
+    # Keep captured child output portable on Windows, where the active console
+    # code page may not represent application text such as currency symbols.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(description="SQMS Consolidated Regression Test Runner")
     parser.add_argument("--original-only", action="store_true", help="Run only the original 22 regression suites")
     parser.add_argument("--include-infra", action="store_true", help="Include optional standalone Redis multi-worker test")
@@ -122,8 +128,9 @@ def main():
         or parsed_api.password
         or parsed_api.query
         or parsed_api.fragment
+        or parsed_api.path.rstrip("/") != "/api/v1"
     ):
-        print("[BLOCKED] Regression runner requires an explicit credential-free loopback SQMS_TEST_API_BASE on a non-default port.")
+        print("[BLOCKED] Regression runner requires a credential-free loopback SQMS_TEST_API_BASE on a non-default port, ending in exactly /api/v1.")
         sys.exit(2)
 
     if args.original_only:
@@ -159,7 +166,17 @@ def main():
                 cmd = [sys.executable, "-u", tf]
 
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+                child_env = os.environ.copy()
+                child_env["PYTHONIOENCODING"] = "utf-8"
+                res = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=child_env,
+                    timeout=180,
+                )
             except subprocess.TimeoutExpired as exc:
                 stdout = exc.stdout or ""
                 stderr = exc.stderr or ""

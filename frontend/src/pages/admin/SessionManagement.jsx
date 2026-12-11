@@ -19,6 +19,8 @@ import { sessionService } from '../../services/sessionService.js';
 import { fetchAllPages, asyncPoolSettled } from '../../services/paginationUtils.js';
 import StartSessionModal from '../../components/admin/StartSessionModal.jsx';
 import CloseSessionConfirmModal from '../../components/admin/CloseSessionConfirmModal.jsx';
+import AppIcon from '../../components/AppIcon.jsx';
+import counterDisplayName from '../../utils/counterDisplayName.js';
 
 export default function SessionManagement() {
   const { canteenId: routeCanteenId } = useParams();
@@ -331,30 +333,23 @@ export default function SessionManagement() {
     : selectedCanteenId;
 
   return (
-    <div className="space-y-6">
+    <div className="sqms-ops-page sqms-admin-page sqms-session-page">
       {/* Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="portal-content-header session-page-header">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-              Service Session Management
-            </h1>
-            <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-              Stage 9.10.6
-            </span>
-          </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {selectedCanteen?.name || `Canteen #${currentCanteenIdNum}`} • Real-time queue supervision & shift lifecycle
+          <h1 className="portal-content-title">Service Sessions</h1>
+          <p className="portal-content-subtitle">
+            {selectedCanteen?.name || `Canteen ${currentCanteenIdNum}`}
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="session-page-actions">
           <button
             type="button"
             onClick={() => loadSessionsData(false)}
             disabled={isRefreshing || isLoading}
             className="px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5 shadow-sm"
-            title="Refresh active session snapshots"
+            title="Refresh sessions"
           >
             <span className={isRefreshing ? 'animate-spin' : ''}>↻</span>
             <span>Refresh</span>
@@ -405,60 +400,51 @@ export default function SessionManagement() {
       )}
 
       {/* Summary Metrics Bar */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="session-summary-grid grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Active Sessions */}
         <div className="p-4 bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
-            <span>ACTIVE SESSIONS</span>
+            <span>Active Sessions</span>
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
           </div>
           <div className="text-2xl font-bold text-slate-900 dark:text-white">
             {isLoading ? '—' : metrics.activeSessionsCount}
-          </div>
-          <div className="mt-1 text-xs text-slate-400">
-            Across {metrics.totalCounters} counter(s)
           </div>
         </div>
 
         {/* Idle Eligible Counters */}
         <div className="p-4 bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
-            <span>READY TO START</span>
-            <span>⚡</span>
+            <span>Ready to start</span>
+            <AppIcon name="sessions" size={16} />
           </div>
           <div className="text-2xl font-bold text-primary-600 dark:text-primary-400">
             {isLoading ? '—' : metrics.eligibleIdleCount}
-          </div>
-          <div className="mt-1 text-xs text-slate-400">
-            Active counters without active sessions
           </div>
         </div>
 
         {/* Total Waiting Orders */}
         <div className="p-4 bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
-            <span>WAITING IN QUEUE</span>
-            <span>👥</span>
+            <span>Waiting</span>
+            <AppIcon name="counter" size={16} />
           </div>
           <div className="text-2xl font-bold text-amber-600 dark:text-amber-400">
             {isLoading ? '—' : metrics.totalWaiting}
           </div>
           <div className="mt-1 text-xs text-slate-400">
-            REST snapshot • {lastRefreshedAt ? `as of ${lastRefreshedAt}` : 'live'}
+            {lastRefreshedAt ? `Last updated ${lastRefreshedAt}` : 'Queue data is current'}
           </div>
         </div>
 
         {/* Historical Session Total */}
         <div className="p-4 bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
-            <span>HISTORY TOTAL</span>
-            <span>📜</span>
+            <span>Sessions</span>
+            <AppIcon name="staff" size={16} />
           </div>
           <div className="text-2xl font-bold text-slate-900 dark:text-white">
             {isLoadingHistory ? '—' : historyData.total}
-          </div>
-          <div className="mt-1 text-xs text-slate-400">
-            For selected counter
           </div>
         </div>
       </div>
@@ -467,127 +453,77 @@ export default function SessionManagement() {
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <span>🟢</span> Active Service Sessions ({metrics.activeSessionsCount})
+            <AppIcon name="sessions" size={16} /> Active Sessions
           </h2>
-          <span className="text-xs text-slate-400">
-            Tokens & metrics reflect REST snapshot state
-          </span>
         </div>
 
         {isLoading ? (
           <div className="p-8 text-center text-slate-400 bg-white dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800">
             <span className="inline-block w-6 h-6 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mb-2" />
-            <p className="text-sm">Loading active service sessions...</p>
+            <p className="text-sm">Loading sessions...</p>
           </div>
         ) : metrics.activeSessionsCount === 0 ? (
           <div className="p-8 text-center bg-white dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800">
             <p className="text-slate-500 dark:text-slate-400 font-medium">
-              No active service sessions currently running.
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              Select an eligible counter below or click "Start Session" to begin service.
+              No active sessions.
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="active-session-grid">
             {counters
               .filter((c) => c.activeSession && c.activeSession.status === 'ACTIVE')
               .map((ctr) => {
                 const session = ctr.activeSession;
                 const queue = ctr.queueStatus;
                 const canManage = canManageCounter(ctr.id);
+                const counterName = counterDisplayName(ctr);
 
                 return (
-                  <div
-                    key={session.id}
-                    className="p-5 bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow relative flex flex-col justify-between"
-                  >
-                    <div>
-                      {/* Top Badges */}
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-primary-50 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300">
-                          Counter #{ctr.counter_number}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {!ctr.is_active && (
-                            <span className="px-2 py-0.5 text-[11px] font-medium rounded-full bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                              Counter Inactive
-                            </span>
-                          )}
-                          <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            ACTIVE
-                          </span>
+                  <article key={session.id} className="active-session-card">
+                    <div className="active-session-identity">
+                      <div className="active-session-title-row">
+                        <h3>{session.session_name}</h3>
+                        <div className="active-session-statuses">
+                          <span className="session-status-badge">In service</span>
+                          {!ctr.is_active && <span className="counter-inactive-badge">Counter inactive</span>}
                         </div>
                       </div>
+                      <p className="active-session-counter">{counterName || `Counter ${ctr.counter_number}`}</p>
+                      {counterName && <span className="active-session-counter-number">Counter {ctr.counter_number}</span>}
+                    </div>
 
-                      {/* Session Title & Counter */}
-                      <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                        {session.session_name}
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {ctr.name} • Session #{session.id}
-                      </p>
-
-                      {/* Token & Queue Metrics Grid */}
-                      <div className="grid grid-cols-3 gap-2 mt-4 p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl text-center">
-                        <div>
-                          <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                            Serving
-                          </div>
-                          <div className="text-lg font-bold text-primary-600 dark:text-primary-400 font-mono mt-0.5">
-                            {session.current_serving_token ?? 0}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                            Last Token
-                          </div>
-                          <div className="text-lg font-bold text-slate-800 dark:text-slate-200 font-mono mt-0.5">
-                            {session.last_token_number ?? 0}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                            Waiting
-                          </div>
-                          <div className="text-lg font-bold text-amber-600 dark:text-amber-400 font-mono mt-0.5">
-                            {queue?.waiting_count ?? '—'}
-                          </div>
-                        </div>
+                    <div className="active-session-metrics" aria-label="Queue metrics">
+                      <div className="active-session-metric">
+                        <span>Serving</span>
+                        <strong>{session.current_serving_token ?? 0}</strong>
                       </div>
-
-                      {/* Session Timing Info */}
-                      <div className="mt-3 text-xs text-slate-500 dark:text-slate-400 flex justify-between items-center">
-                        <span>Started: {new Date(session.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                        <span>Duration: {formatDuration(session.start_time, null)}</span>
+                      <div className="active-session-metric">
+                        <span>Last Token</span>
+                        <strong>{session.last_token_number ?? 0}</strong>
+                      </div>
+                      <div className="active-session-metric">
+                        <span>Waiting</span>
+                        <strong>{queue?.waiting_count ?? '—'}</strong>
                       </div>
                     </div>
 
-                    {/* Actions */}
-                    <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <Link
-                        to={`/staff/canteens/${currentCanteenIdNum}/counters/${ctr.id}/queue`}
-                        className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
-                      >
-                        Open Staff Queue →
-                      </Link>
-
-                      {canManage ? (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenCloseModal(ctr, session)}
-                          className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-900/60 rounded-xl transition-colors border border-red-200 dark:border-red-900"
-                        >
-                          Close Session
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 italic">
-                          Manager Role Required
-                        </span>
-                      )}
+                    <div className="active-session-tools">
+                      <div className="session-timing-row">
+                        <span>Started {new Date(session.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span>Duration {formatDuration(session.start_time, null)}</span>
+                      </div>
+                      <div className="active-session-actions">
+                        <Link to={`/staff/canteens/${currentCanteenIdNum}/counters/${ctr.id}/queue`} className="btn btn-outline btn-sm">
+                          Open Staff Queue
+                        </Link>
+                        {canManage ? (
+                          <button type="button" onClick={() => handleOpenCloseModal(ctr, session)} className="btn btn-danger btn-sm">
+                            Close Session
+                          </button>
+                        ) : <span className="session-manager-note">Manager required</span>}
+                      </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
           </div>
@@ -597,89 +533,59 @@ export default function SessionManagement() {
       {/* SECTION 2: Idle & Inactive Counters State */}
       <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
         <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <span>⏹</span> Counter Operational Availability
+          <AppIcon name="counter" size={16} /> Counter Availability
         </h2>
 
         {counters.length === 0 ? (
-          <p className="text-sm text-slate-400">No counters configured for this canteen.</p>
+          <p className="text-sm text-slate-400">No counters yet.</p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="counter-availability-grid">
             {counters.map((ctr) => {
               const hasActiveSession =
                 ctr.activeSession && ctr.activeSession.status === 'ACTIVE';
               const canManage = canManageCounter(ctr.id);
               const isEligible = ctr.is_active && !hasActiveSession && canManage;
+              const counterName = counterDisplayName(ctr);
 
               return (
-                <div
+                <article
                   key={ctr.id}
-                  className={`p-4 rounded-xl border transition-colors flex flex-col justify-between ${
+                  className={`counter-availability-card ${
                     hasActiveSession
-                      ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900'
+                      ? 'is-in-service'
                       : !ctr.is_active
-                      ? 'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 opacity-75'
-                      : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                      ? 'is-inactive'
+                      : 'is-idle'
                   }`}
                 >
-                  <div>
-                    <div className="flex items-center justify-between text-xs mb-1.5">
-                      <span className="font-semibold text-slate-600 dark:text-slate-300">
-                        Counter #{ctr.counter_number}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          hasActiveSession
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
-                            : !ctr.is_active
-                            ? 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
-                            : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300'
-                        }`}
-                      >
-                        {hasActiveSession
-                          ? 'IN SERVICE'
-                          : !ctr.is_active
-                          ? 'INACTIVE'
-                          : 'IDLE (NO SESSION)'}
-                      </span>
+                  <div className="counter-availability-heading">
+                    <div>
+                      <h3>{counterName || `Counter ${ctr.counter_number}`}</h3>
+                      {counterName && <span>Counter {ctr.counter_number}</span>}
                     </div>
-
-                    <h4 className="font-bold text-sm text-slate-900 dark:text-white">
-                      {ctr.name}
-                    </h4>
-
-                    <p className="text-xs text-slate-400 mt-1">
-                      {hasActiveSession
-                        ? `Session: "${ctr.activeSession.session_name}"`
-                        : !ctr.is_active
-                        ? 'Counter administratively disabled'
-                        : 'Ready for new session shift'}
-                    </p>
+                    <span className={`counter-availability-status ${hasActiveSession ? 'is-active' : !ctr.is_active ? 'is-disabled' : 'is-ready'}`}>
+                      {hasActiveSession ? 'In service' : !ctr.is_active ? 'Inactive' : 'Idle'}
+                    </span>
                   </div>
 
-                  <div className="mt-4 pt-2 border-t border-slate-100 dark:border-slate-800/60">
+                  <div className="counter-availability-details">
+                    {hasActiveSession && <span>Session: {ctr.activeSession.session_name}</span>}
+                    {!ctr.is_active && <span>Activate this counter to start a session.</span>}
+                    {!hasActiveSession && ctr.is_active && !canManage && <span>Manager required to start a session.</span>}
+                  </div>
+
+                  <div className="counter-availability-actions">
                     {isEligible ? (
                       <button
                         type="button"
                         onClick={() => handleOpenStartModal(ctr.id)}
-                        className="w-full py-1.5 px-3 text-xs font-semibold text-primary-700 dark:text-primary-300 bg-primary-50 hover:bg-primary-100 dark:bg-primary-950/60 dark:hover:bg-primary-900/60 rounded-lg transition-colors border border-primary-200 dark:border-primary-800"
+                        className="btn btn-outline btn-sm"
                       >
-                        Start Session →
+                        Start Session
                       </button>
-                    ) : hasActiveSession ? (
-                      <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                        Active Session Running
-                      </span>
-                    ) : !ctr.is_active ? (
-                      <span className="text-[11px] text-slate-400 italic">
-                        Enable counter in Counter Management
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 italic">
-                        Requires Counter Manager Role
-                      </span>
-                    )}
+                    ) : null}
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -691,10 +597,10 @@ export default function SessionManagement() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>📜</span> Historical Service Sessions
+              <AppIcon name="overview" size={16} /> Session History
             </h2>
             <p className="text-xs text-slate-400">
-              Complete session audit log, tokens issued, and duration
+              Past sessions, token totals and durations.
             </p>
           </div>
 
@@ -711,7 +617,7 @@ export default function SessionManagement() {
             >
               {counters.map((c) => (
                 <option key={c.id} value={c.id}>
-                  Counter #{c.counter_number} ({c.name})
+                  Counter {c.counter_number}{counterDisplayName(c) ? ` — ${counterDisplayName(c)}` : ''}
                 </option>
               ))}
             </select>
@@ -759,7 +665,7 @@ export default function SessionManagement() {
                 ) : historyData.items.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-8 text-center text-slate-400">
-                      No session history records match the current filters.
+                      No sessions match these filters.
                     </td>
                   </tr>
                 ) : (
@@ -772,7 +678,7 @@ export default function SessionManagement() {
                         {row.session_name}
                       </td>
                       <td className="py-3 px-3 font-mono text-slate-500 dark:text-slate-400">
-                        #{row.id}
+                        {row.id}
                       </td>
                       <td className="py-3 px-3">
                         <span

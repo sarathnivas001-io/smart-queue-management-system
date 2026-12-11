@@ -16,6 +16,7 @@ from app.database import get_db
 from app.models.canteen import Counter
 from app.models.enums import StaffRole, UserRole
 from app.models.user import CanteenStaff, User
+from app.observability.metrics import AUTH_TOKEN_REJECTIONS
 
 # Standard OAuth2 password flow Bearer scheme pointing to login endpoint
 oauth2_scheme = OAuth2PasswordBearer(
@@ -33,12 +34,15 @@ def require_recent_authentication(token: str, user_id: int, max_age_seconds: int
         subject = int(claims.get("sub", ""))
         issued_at = int(claims.get("iat", 0))
     except (JWTError, TypeError, ValueError):
+        AUTH_TOKEN_REJECTIONS.labels(reason="invalid_or_expired").inc()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token.") from None
 
     now = int(datetime.now(timezone.utc).timestamp())
     if subject != user_id:
+        AUTH_TOKEN_REJECTIONS.labels(reason="subject_mismatch").inc()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication subject mismatch.")
     if issued_at <= 0 or issued_at > now or now - issued_at > max_age_seconds:
+        AUTH_TOKEN_REJECTIONS.labels(reason="recent_auth_required").inc()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Recent authentication is required. Sign in again before this operation.",
@@ -75,6 +79,7 @@ async def get_current_user(
             raise credentials_exception
         user_id = int(sub)
     except (JWTError, ValueError, TypeError):
+        AUTH_TOKEN_REJECTIONS.labels(reason="invalid_or_expired").inc()
         raise credentials_exception
 
     stmt = select(User).where(User.id == user_id)
@@ -82,9 +87,11 @@ async def get_current_user(
     user = result.scalar_one_or_none()
 
     if user is None:
+        AUTH_TOKEN_REJECTIONS.labels(reason="subject_not_found").inc()
         raise credentials_exception
 
     if not user.is_active:
+        AUTH_TOKEN_REJECTIONS.labels(reason="inactive_user").inc()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Inactive user account",

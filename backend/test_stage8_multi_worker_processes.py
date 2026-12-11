@@ -7,6 +7,7 @@ records. It never drops schemas or touches other Redis clients/data.
 """
 
 import asyncio
+from datetime import datetime, timezone
 from decimal import Decimal
 import json
 import logging
@@ -26,6 +27,8 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from websockets.exceptions import ConnectionClosedError, InvalidStatus
+from prometheus_client.parser import text_string_to_metric_families
+from app.observability.metrics_security import validate_exposition
 
 from app.core.config import settings
 from app.core.security import create_access_token, create_websocket_ticket
@@ -43,6 +46,80 @@ logger = logging.getLogger("stage8_multi_worker_verification")
 WORKER1_PORT = 8101
 WORKER2_PORT = 8102
 WORKER_URLS = [f"http://127.0.0.1:{WORKER1_PORT}", f"http://127.0.0.1:{WORKER2_PORT}"]
+MEMORY_GUARD_BYTES = 2 * 1024**3
+METRIC_SNAPSHOT_DIR = os.environ.get("SQMS_METRIC_SNAPSHOT_DIR")
+TEST_ID: str | None = None
+TEST_CLIENT_NAMES: set[str] = set()
+METRIC_SNAPSHOTS: list[dict] = []
+
+
+def available_memory_bytes() -> int:
+    from app.observability.process import _windows_memory, _posix_memory
+    import sys
+    value = (_windows_memory() if sys.platform == "win32" else _posix_memory())[1]
+    if value is None:
+        raise RuntimeError("Resource safety guard cannot read available host memory.")
+    return value
+
+
+def enforce_memory_guard(stage: str) -> int:
+    available = available_memory_bytes()
+    if available < MEMORY_GUARD_BYTES:
+        raise RuntimeError(f"Memory guard breached at {stage}: {available} bytes available.")
+    return available
+
+
+def metric_values(exposition: str) -> dict[str, dict[str, float]]:
+    wanted = {
+        "sqms_redis_available", "sqms_redis_operation_duration_seconds_count",
+        "sqms_redis_connection_failures_total", "sqms_redis_command_failures_total",
+        "sqms_redis_operations_total", "sqms_rate_limit_decisions_total",
+        "sqms_rate_limit_operation_duration_seconds_count",
+        "sqms_websocket_connections_active", "sqms_websocket_messages_sent_total",
+        "sqms_websocket_delivery_failures_total", "sqms_redis_pubsub_subscriber_connected",
+        "sqms_redis_pubsub_reconnection_attempts_total",
+        "sqms_db_pool_connections_checked_out", "sqms_db_pool_connections_capacity",
+    }
+    result = {}
+    for family in text_string_to_metric_families(exposition):
+        for sample in family.samples:
+            if sample.name in wanted:
+                result.setdefault(sample.name, {})[json.dumps(sample.labels, sort_keys=True)] = float(sample.value)
+    return result
+
+
+def capture_metrics(checkpoint: str) -> dict[int, dict]:
+    if not METRIC_SNAPSHOT_DIR:
+        return {}
+    enforce_memory_guard(f"metrics snapshot {checkpoint}")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    snapshots = {}
+    scan_errors = []
+    for index, base_url in enumerate(WORKER_URLS, start=1):
+        request = urllib.request.Request(f"{base_url}/metrics", headers={"Connection": "close"})
+        with urllib.request.urlopen(request, timeout=2.0) as response:
+            exposition = response.read().decode("utf-8")
+            content_type = response.headers.get("Content-Type", "")
+        try:
+            validate_exposition(exposition)
+            scan_result = "pass"
+        except ValueError as exc:
+            scan_result = "fail"
+            scan_errors.append(f"process {index}: {exc}")
+        record = {
+            "timestamp_utc": timestamp, "checkpoint": checkpoint,
+            "process": index, "target": f"127.0.0.1:{(WORKER1_PORT, WORKER2_PORT)[index-1]}",
+            "content_type": content_type, "security_scan": scan_result,
+            "metrics": metric_values(exposition),
+        }
+        path = os.path.join(METRIC_SNAPSHOT_DIR, f"{timestamp}-process-{index}-{checkpoint}.json")
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(record, file, indent=2, sort_keys=True)
+        snapshots[index] = record
+    METRIC_SNAPSHOTS.extend(snapshots.values())
+    if scan_errors:
+        raise AssertionError("Metrics security scan failed after preserving both snapshots: " + "; ".join(scan_errors))
+    return snapshots
 
 
 def validate_isolated_targets(database_url: str, redis_url: str) -> tuple[str, int, int]:
@@ -225,24 +302,42 @@ async def assert_no_event(ws, label: str, timeout: float = 0.7) -> None:
     raise AssertionError(f"Unexpected event was delivered to {label}.")
 
 
-async def relevant_subscribers(redis_client, redis_db: int) -> list[dict]:
+async def relevant_subscribers(redis_client, redis_db: int, expected_names: set[str]) -> list[dict]:
     clients = await redis_client.client_list(_type="PUBSUB")
-    return [
+    subscribers = [
         client for client in clients
         if str(client.get("db")) == str(redis_db)
         and int(client.get("sub", 0)) > 0
         and str(client.get("cmd", "")).lower() in {"subscribe", "psubscribe", "ssubscribe"}
     ]
+    unexpected = [client for client in subscribers if str(client.get("name", "")) not in expected_names]
+    if unexpected:
+        raise RuntimeError("Refusing Pub/Sub interruption: DB contains subscribers not owned by this test run.")
+    return subscribers
 
 
-async def wait_for_subscribers(redis_client, redis_db: int, expected_count: int, timeout_seconds: float = 15.0) -> list[dict]:
+async def wait_for_subscribers(redis_client, redis_db: int, expected_names: set[str], timeout_seconds: float = 15.0) -> list[dict]:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        subscribers = await relevant_subscribers(redis_client, redis_db)
-        if len(subscribers) == expected_count:
+        enforce_memory_guard("waiting for Pub/Sub subscribers")
+        subscribers = await relevant_subscribers(redis_client, redis_db, expected_names)
+        if len(subscribers) == len(expected_names) and {str(client.get("name")) for client in subscribers} == expected_names:
             return subscribers
         await asyncio.sleep(0.25)
-    raise TimeoutError(f"Redis Pub/Sub subscribers did not recover to {expected_count} connections.")
+    raise TimeoutError(f"Redis Pub/Sub subscribers did not recover to {len(expected_names)} connections.")
+
+
+async def monitor_memory_guard(stop: asyncio.Event, owner: asyncio.Task) -> None:
+    while not stop.is_set():
+        try:
+            enforce_memory_guard("continuous monitor")
+        except Exception:
+            owner.cancel()
+            return
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=0.5)
+        except asyncio.TimeoutError:
+            pass
 
 
 async def run_multi_worker_verification() -> bool:
@@ -252,6 +347,7 @@ async def run_multi_worker_verification() -> bool:
 
     redis_url = os.environ.get("REDIS_URL", settings.REDIS_URL)
     redis_host, redis_port, redis_db = validate_isolated_targets(settings.DATABASE_URL, redis_url)
+    initial_available = enforce_memory_guard("pre-launch")
     if not port_is_available(redis_port, redis_host):
         print(f"[BLOCKED] Dedicated Redis listener {redis_host}:{redis_port} is unavailable.")
         return False
@@ -261,12 +357,17 @@ async def run_multi_worker_verification() -> bool:
     engine = create_async_engine(settings.DATABASE_URL)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     test_id = uuid.uuid4().hex
+    global TEST_ID, TEST_CLIENT_NAMES
+    TEST_ID = test_id
+    TEST_CLIENT_NAMES = {f"sqms-s12-{test_id[:12]}-worker1", f"sqms-s12-{test_id[:12]}-worker2"}
     channel = f"sqms:test:multi-worker:{test_id}"
     users: list[User] = []
     processes: list[subprocess.Popen] = []
     log_handles = []
     redis_client = None
     ids: dict[str, int] = {}
+    guard_stop = asyncio.Event()
+    guard_task = asyncio.create_task(monitor_memory_guard(guard_stop, asyncio.current_task()))
 
     try:
         async with session_factory() as db:
@@ -306,20 +407,22 @@ async def run_multi_worker_verification() -> bool:
                 "governance_admin": governance_admin.id,
             }
 
-        worker_env = os.environ.copy()
-        worker_env.update({
-            "DATABASE_URL": settings.DATABASE_URL,
-            "DEBUG": "False",
-            "REDIS_URL": redis_url,
-            "REDIS_EVENTS_CHANNEL": channel,
-            "REDIS_SINGLE_USE_TICKETS": "True",
-            "REDIS_TICKET_FAIL_CLOSED": "True",
-            "RATE_LIMIT_LOGIN_PER_MINUTE": "2",
-            "RATE_LIMIT_READ_PER_MINUTE": "3",
-            "RATE_LIMIT_ADMIN_MUTATION_PER_MINUTE": "2",
-            "RATE_LIMIT_WEBSOCKET_PER_MINUTE": "100",
-        })
         for index, port in enumerate((WORKER1_PORT, WORKER2_PORT), start=1):
+            enforce_memory_guard(f"before worker {index} launch")
+            worker_env = os.environ.copy()
+            worker_env.update({
+                "DATABASE_URL": settings.DATABASE_URL,
+                "DEBUG": "False",
+                "REDIS_URL": redis_url,
+                "REDIS_EVENTS_CHANNEL": channel,
+                "REDIS_SINGLE_USE_TICKETS": "True",
+                "REDIS_TICKET_FAIL_CLOSED": "True",
+                "RATE_LIMIT_LOGIN_PER_MINUTE": "2",
+                "RATE_LIMIT_READ_PER_MINUTE": "3",
+                "RATE_LIMIT_ADMIN_MUTATION_PER_MINUTE": "2",
+                "RATE_LIMIT_WEBSOCKET_PER_MINUTE": "100",
+            })
+            worker_env["REDIS_URL"] = f"{redis_url}{'&' if '?' in redis_url else '?'}client_name=sqms-s12-{test_id[:12]}-worker{index}"
             log_path = os.path.join(os.getcwd(), f"stage8-worker-{index}-{test_id}.log")
             log_handle = open(log_path, "w", encoding="utf-8")
             log_handles.append(log_handle)
@@ -335,7 +438,9 @@ async def run_multi_worker_verification() -> bool:
         print("[PASS] Both isolated Uvicorn worker processes are healthy.")
         redis_client = aioredis.from_url(redis_url, decode_responses=True)
         await redis_client.ping()
-        await wait_for_subscribers(redis_client, redis_db, 2)
+        await wait_for_subscribers(redis_client, redis_db, TEST_CLIENT_NAMES)
+        capture_metrics("initial_readiness")
+        capture_metrics("before_scenario")
 
         primary_history = []
         for index, (origin, receiver) in enumerate(((0, 1), (1, 0)), start=1):
@@ -365,14 +470,19 @@ async def run_multi_worker_verification() -> bool:
                     assert_no_event(staff_ws, "staff duplicate channel"),
                 )
                 print(f"[PASS] Authorized order mutation through worker {origin + 1} reached customer/staff sockets on worker {receiver + 1}, with scope isolation and no duplicate delivery.")
+                capture_metrics(f"event_delivery_{index}")
 
         # Interrupt only the two Pub/Sub clients created by these test workers.
-        subscribers = await wait_for_subscribers(redis_client, redis_db, 2)
+        subscribers = await wait_for_subscribers(redis_client, redis_db, TEST_CLIENT_NAMES)
+        if len(subscribers) != 2 or {str(client.get("name")) for client in subscribers} != TEST_CLIENT_NAMES:
+            raise RuntimeError("Refusing Pub/Sub interruption: test-owned client identities were not exact.")
         for client in subscribers:
             if await redis_client.client_kill_filter(_id=str(client["id"])) != 1:
                 raise AssertionError("Could not isolate and disconnect a test worker's Pub/Sub connection.")
         print("[PASS] Forced Redis subscriber disconnect was applied only to the two isolated test workers.")
-        await wait_for_subscribers(redis_client, redis_db, 2)
+        capture_metrics("during_subscriber_interruption")
+        await wait_for_subscribers(redis_client, redis_db, TEST_CLIENT_NAMES)
+        capture_metrics("after_reconnection")
         print("[PASS] Both workers reconnected and resubscribed to the isolated Redis channel.")
         # Redis exposes the new SUBSCRIBE entry before the application listener
         # finishes marking its manager connected. Allow that final reconnect
@@ -558,9 +668,21 @@ async def run_multi_worker_verification() -> bool:
             raise AssertionError(f"Inactive account REST request was not rejected: HTTP {after_status}.")
         print("[PASS] Cross-worker account deactivation closes its WebSocket and subsequent REST authorization rejects it.")
 
+        capture_metrics("after_connection_cleanup")
+        print(json.dumps({"live_redis_status": "pass", "redis_db": redis_db,
+                          "test_run_id": test_id, "channel": channel,
+                          "client_names": sorted(TEST_CLIENT_NAMES),
+                          "initial_memory_bytes": initial_available,
+                          "snapshots": METRIC_SNAPSHOTS}, indent=2))
         print("[PASS] Real Redis multi-process order, auth, audience, revocation, rate limits, reconnect, and recovery checks passed.")
         return True
     finally:
+        guard_stop.set()
+        guard_task.cancel()
+        try:
+            await guard_task
+        except asyncio.CancelledError:
+            pass
         for process in processes:
             if process.poll() is None:
                 process.terminate()

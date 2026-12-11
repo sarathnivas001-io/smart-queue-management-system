@@ -1,6 +1,7 @@
 """Authentication API Router for the Smart Queue Management System."""
 
 import logging
+import time
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +18,7 @@ from app.services.auth_service import (
     authenticate_user,
     register_user,
 )
+from app.observability.metrics import AUTH_ATTEMPTS, AUTH_DURATION
 
 logger = logging.getLogger(__name__)
 
@@ -94,24 +96,41 @@ async def login(
     - Validates email and verifies password with timing-attack mitigation.
     - Issues signed JWT token containing user ID as the subject.
     """
+    started = time.perf_counter()
+    outcome = "error"
     normalized_email = form_data.username.strip().lower()
-    if settings.RATE_LIMIT_ENABLED:
-        await limit_login(request, normalized_email)
-    user = await authenticate_user(
-        db=db,
-        email=normalized_email,
-        password=form_data.password,
-    )
-
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
-            headers={"WWW-Authenticate": "Bearer"},
+    try:
+        if settings.RATE_LIMIT_ENABLED:
+            try:
+                await limit_login(request, normalized_email)
+            except HTTPException as exc:
+                outcome = "rate_limited" if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS else "dependency_unavailable"
+                raise
+        user = await authenticate_user(
+            db=db,
+            email=normalized_email,
+            password=form_data.password,
         )
 
-    access_token = create_access_token(subject=user.id)
-    return Token(access_token=access_token, token_type="bearer")
+        if user is None:
+            outcome = "invalid_credentials"
+            logger.warning("Authentication rejected", extra={"outcome": outcome})
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Incorrect email or password",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        access_token = create_access_token(subject=user.id)
+        outcome = "success"
+        return Token(access_token=access_token, token_type="bearer")
+    except HTTPException as exc:
+        if outcome == "error":
+            outcome = "invalid_credentials" if exc.status_code == status.HTTP_401_UNAUTHORIZED else "error"
+        raise
+    finally:
+        AUTH_ATTEMPTS.labels(outcome=outcome).inc()
+        AUTH_DURATION.observe(time.perf_counter() - started)
 
 
 @router.get(

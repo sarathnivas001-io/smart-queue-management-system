@@ -8,7 +8,7 @@ export default function NotFound() {
         <span className="not-found-code">404</span>
         <h2 className="not-found-title">Page Not Found</h2>
         <p className="not-found-description">
-          The requested URL does not match any route in the Smart Queue Management System.
+          The requested URL does not match any available page.
         </p>
         <Link to="/" className="btn btn-primary">
           &larr; Return to Home

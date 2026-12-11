@@ -68,6 +68,7 @@ monitoring/results/**/runtime/
 /monitoring/prometheus/targets/development.json
 /monitoring/prometheus/targets/performance.json
 /performance/results/
+/performance/stage_11_2/final_gap_validation.py
 /STAGE_12_2_REPORT.md
 /APPLICATION_ACCEPTANCE_REPORT.md
 /backend/run_regression_resume.py

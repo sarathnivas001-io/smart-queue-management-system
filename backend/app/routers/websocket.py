@@ -21,7 +21,8 @@ from app.core.deps import get_current_user
 from app.core.redis import redis_manager
 from app.core.security import create_websocket_ticket, decode_websocket_ticket
 from app.core.config import settings
-from app.core.rate_limit import enforce_rate_limit, trusted_client_ip
+from app.core.proxy import websocket_client_ip, websocket_origin_allowed, websocket_origin_values
+from app.core.rate_limit import enforce_rate_limit
 from app.core.websocket import connection_manager
 from app.database import get_db
 from app.models.enums import StaffRole, UserRole
@@ -87,7 +88,7 @@ async def _handle_websocket_connection(
         allowed_reasons = {
             "missing_ticket", "invalid_ticket", "invalid_subject", "replay", "user_not_found",
             "inactive_user", "assignment_denied", "authorization_unavailable", "rate_limited",
-            "rate_limit_unavailable", "other",
+            "rate_limit_unavailable", "origin_denied", "other",
         }
         label = reason if reason in allowed_reasons else "other"
         WS_TICKET_REJECTIONS.labels(reason=label).inc()
@@ -98,10 +99,7 @@ async def _handle_websocket_connection(
         async with observe_websocket_send(safe_ws_category(payload.get("type"))):
             await websocket.send_json(payload)
 
-    client_ip = trusted_client_ip(
-        websocket.client.host if websocket.client else None,
-        websocket.headers.get("x-forwarded-for"),
-    )
+    client_ip = websocket_client_ip(websocket)
 
     async def count_attempt(user_id: int | None = None) -> bool:
         if not settings.RATE_LIMIT_ENABLED:
@@ -120,6 +118,21 @@ async def _handle_websocket_connection(
             await reject("rate_limited", 1013, "Connection rate limit exceeded")
             return False
         return True
+
+    # Browser WebSocket handshakes are not protected by HTTP CORS. Enforce an
+    # exact configured Origin before ticket processing; the signed ticket
+    # remains the independent authentication and authorization control.
+    strict_origin = settings.ENVIRONMENT.lower() not in {"development", "dev", "test"}
+    if not websocket_origin_allowed(
+        websocket_origin_values(websocket),
+        production=strict_origin,
+        allowed_origins=settings.CORS_ALLOWED_ORIGINS,
+    ):
+        if not await count_attempt():
+            return
+        logger.warning("Rejected WebSocket handshake", extra={"outcome": "origin_denied"})
+        await reject("origin_denied", status.WS_1008_POLICY_VIOLATION, "WebSocket origin not allowed")
+        return
 
     # 1. Reject missing ticket before accepting
     if not ticket or not isinstance(ticket, str) or not ticket.strip():

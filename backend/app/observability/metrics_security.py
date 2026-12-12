@@ -23,7 +23,7 @@ _BOUNDED_VALUES = {
     "status_class": {"1xx", "2xx", "3xx", "4xx", "5xx"},
     "bucket": {"login", "authenticated-read", "admin-mutation", "order-create", "websocket", "other"},
     "operation": {"ping", "health", "pubsub_subscribe", "pubsub_read", "reconnect_ping", "publish", "ticket_consume", "rate_limit", "other"},
-    "reason": {"invalid_or_expired", "subject_mismatch", "recent_auth_required", "subject_not_found", "inactive_user", "missing_ticket", "invalid_ticket", "invalid_subject", "replay", "user_not_found", "assignment_denied", "rate_limited", "rate_limit_unavailable", "other", "price_changed", "unavailable_item", "idempotency_conflict", "invalid_key", "invalid_order", "inactive_session", "not_found", "inactive_resource", "integrity_error"},
+    "reason": {"invalid_or_expired", "subject_mismatch", "recent_auth_required", "subject_not_found", "inactive_user", "missing_ticket", "invalid_ticket", "invalid_subject", "replay", "user_not_found", "assignment_denied", "rate_limited", "rate_limit_unavailable", "origin_denied", "other", "price_changed", "unavailable_item", "idempotency_conflict", "invalid_key", "invalid_order", "inactive_session", "not_found", "inactive_resource", "integrity_error"},
     "category": {"connected", "ping", "pong", "error", "unknown", "order", "queue", "session", "assignment", "other"},
     "outcome": {"success", "invalid_credentials", "rate_limited", "dependency_unavailable", "error", "allowed", "rejected", "unavailable", "cancelled", "commit", "rollback", "completed", "exception", "accepted"},
     "from_status": {"PENDING", "PLACED", "IN_PREPARATION", "READY_FOR_PICKUP", "COMPLETED", "CANCELLED"},
@@ -32,7 +32,7 @@ _BOUNDED_VALUES = {
 }
 _METRIC_REASON_VALUES = {
     "sqms_websocket_disconnects_total": {"normal", "unexpected", "authorization", "shutdown", "delivery_failure"},
-    "sqms_websocket_ticket_rejections_total": {"missing_ticket", "invalid_ticket", "invalid_subject", "replay", "user_not_found", "inactive_user", "assignment_denied", "authorization_unavailable", "rate_limited", "rate_limit_unavailable", "other"},
+    "sqms_websocket_ticket_rejections_total": {"missing_ticket", "invalid_ticket", "invalid_subject", "replay", "user_not_found", "inactive_user", "assignment_denied", "authorization_unavailable", "rate_limited", "rate_limit_unavailable", "origin_denied", "other"},
     "sqms_authentication_token_rejections_total": {"invalid_or_expired", "subject_mismatch", "recent_auth_required", "subject_not_found", "inactive_user"},
     "sqms_order_rejections_total": {"price_changed", "unavailable_item", "idempotency_conflict", "invalid_key", "invalid_order", "inactive_session", "not_found", "inactive_resource", "integrity_error", "other"},
 }

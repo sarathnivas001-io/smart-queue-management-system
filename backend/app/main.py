@@ -6,6 +6,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.proxy import RenderExternalSchemeMiddleware
 from app.core.redis import redis_manager
 from app.database import get_db
 from app.core.websocket import connection_manager
@@ -131,6 +132,12 @@ app.include_router(
     ws_router,
     tags=["WebSocket"],
 )
+
+# Normalize only the externally configured scheme in the conservative Render
+# mode. Client identity is never read from forwarded headers in that mode.
+# This middleware is added last so it wraps host, CORS, HTTP and WebSocket
+# handling consistently.
+app.add_middleware(RenderExternalSchemeMiddleware)
 
 
 @app.get("/", tags=["General"])

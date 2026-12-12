@@ -11,9 +11,9 @@
 
 ## Configuration and secrets
 
-- Supply database, Redis, signing-key, CORS, trusted-host, trusted-proxy, environment, and observability settings through the deployment environment or a managed secret facility. Do not commit production `.env` files or print credentials in logs.
+- Supply database, Redis, signing-key, CORS, trusted-host, proxy mode, environment, and observability settings through the deployment environment or a managed secret facility. Do not commit production `.env` files or print credentials in logs.
 - Require a high-entropy signing key in production; validate required values and reject unsafe placeholders or development defaults at startup.
-- Configure explicit HTTPS frontend origins. Do not use wildcard credentialed CORS. Accept forwarded client IP headers only from configured proxy addresses; otherwise use the direct peer address.
+- Configure explicit HTTPS frontend origins. Do not use wildcard credentialed CORS. Use one client-identity resolver: `direct` for local development, `trusted_cidrs` only with verified non-catch-all peer networks, or a platform-specific conservative mode that ignores forwarded identity when ingress cannot be authenticated. Run Uvicorn with proxy-header handling disabled so it cannot normalize the same headers a second time.
 - Make Redis single-use-ticket and fail-closed settings explicit for production. Shared rate limits must remain enabled across workers. A Redis failure must not silently remove security limits.
 - Keep development defaults separate from the deployment profile. Missing deployment-specific inputs keep G19 open rather than being filled with guesses.
 
@@ -21,8 +21,9 @@
 
 - Enforce HTTPS at the edge and configure HSTS there only after HTTPS is confirmed end to end.
 - Add applicable response headers: `X-Content-Type-Options: nosniff`, clickjacking protection compatible with the application, a reviewed `Content-Security-Policy`, `Referrer-Policy`, and a restrictive `Permissions-Policy`.
-- Restrict accepted hostnames. Do not trust client-supplied `X-Forwarded-For` or `Forwarded` headers unless the immediate peer is an explicitly trusted proxy.
+- Restrict accepted hostnames. Do not trust client-supplied `X-Forwarded-For` or `Forwarded` headers unless the immediate peer is an explicitly trusted proxy. For the current Render portfolio target, `render_conservative` uses validated Render HTTPS runtime configuration for the ASGI scheme but ignores forwarded IP/proto headers; it therefore avoids spoofing at the cost of shared socket-peer rate-limit buckets. This configuration is code-verified but not target-verified.
 - Preserve backend authentication, RBAC, canteen/counter scope checks, WebSocket ticket validation, private order event payloads, and server-authoritative order prices.
+- Require exactly one WebSocket `Origin` matching the configured frontend origin outside local development. Origin validation mitigates cross-site WebSocket initiation and does not replace the signed, single-use ticket or backend authorization.
 - Keep CORS limited to the production frontend origins and required methods/headers. Avoid broad origins and unnecessary methods.
 
 ## Data integrity, backup, and recovery

@@ -1,5 +1,16 @@
 # SQMS Changelog
 
+## 2026-12-12 - Secure Render proxy compatibility (implemented; staging pending)
+
+- Added explicit `direct`, `trusted_cidrs`, and `render_conservative` proxy modes with strict CIDR, catch-all, wildcard, host, HTTPS URL, runtime-marker, and conflicting-mode validation. Production `FORWARDED_ALLOW_IPS` accepts only loopback IP literals; wildcard is rejected. Local development defaults remain direct.
+- Centralized HTTP/WebSocket client identity. `render_conservative` ignores X-Forwarded-For and uses the socket peer; Uvicorn must use `--no-proxy-headers`. HTTPS/WSS scope is derived from the validated Render external URL, never X-Forwarded-Proto. Login, shared rate limits, metrics authorization, and WebSocket admission use the same peer policy.
+- Added exact WebSocket Origin validation outside development, before ticket processing; valid signed, short-lived, Redis single-use tickets and existing role/assignment checks remain independent. Metrics must be disabled in Render mode. No order/queue, database schema, UI, authentication policy, or rate-limit threshold was changed.
+- Added the proxy-security suite to the standard runner; the current inventory is now 61 suites (52 backend, 9 frontend), including the previously added database-configuration suite. The full runner was not repeated because this was targeted security work; affected integration and unit suites were executed separately.
+- Targeted verification totaled 120 `[PASS]` results: 112 across `test_proxy_security.py` (7), `test_stage10_rate_limit_policy.py` (8), `test_stage8_reliability.py` (26), `test_stage9_10_websocket_security.py` (16), and `test_stage9_10_security_matrix.py` (55), plus 8 metrics-security functions run directly with an explicit pass marker each because pytest is not installed. The three isolated live suites all exited 0. Alembic upgraded only `sqms_test_render_proxy_20261212_01` to `4e2d91b6a701` (11 public tables). Python compilation and `git diff --check` passed (Git emitted only LF-to-CRLF advisories).
+- Live test API on loopback port 18122 was stopped. Existing Memurai remains running; isolated logical DB14 returned PING, zero keys and zero task-channel subscribers. No flush operation was used. Raw run logs remain in ignored `.tmp/render-proxy-verification-20261212/`; no credentials were recorded in progress evidence.
+- Render configuration and a bounded, measurable staging checklist are documented in `docs/PORTFOLIO_DEPLOYMENT_READINESS.md`. No Render resource was created or deployed. Actual edge redirect/TLS/HSTS, WSS, private-network ingress behavior, and peer-bucket capacity are unverified; therefore G18 has no production-capacity pass and G19 remains BLOCKED. Stage 12.2 remains deferred and unaccepted; `STAGE_12_2_REPORT.md` hash remains protected.
+- Test inventory reconciliation: the consolidated runner is 61 suites (52 backend, 9 frontend). Four of the separate 13-script frontend inventory are outside that runner; prior 13/13 results are historical and frontend scripts were not rerun because no frontend files changed.
+
 ## 2026-12-11 - Portfolio deployment preparation
 
 - Reworked the portfolio README with project purpose, actual roles/workflows, architecture, local setup, public environment-variable guidance, recorded verification, existing screenshot links, and current limitations.

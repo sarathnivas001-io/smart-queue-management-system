@@ -12,6 +12,7 @@ from starlette.responses import Response
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from app.core.config import settings
+from app.core.proxy import request_client_ip
 from app.observability.logging import request_id_context, valid_or_new_request_id
 from app.observability.metrics import (
     HTTP_REQUESTS,
@@ -41,9 +42,9 @@ def normalized_route(request: Request) -> str:
 
 
 def metrics_client_allowed(request: Request) -> bool:
-    peer = request.client.host if request.client else None
+    client_ip = request_client_ip(request)
     try:
-        address = ipaddress.ip_address(peer or "")
+        address = ipaddress.ip_address(client_ip)
     except ValueError:
         return False
     for raw_network in settings.METRICS_ALLOWED_NETWORKS:

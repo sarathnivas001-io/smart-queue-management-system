@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 import json
 import logging
+import os
 import socket
 import time
 from urllib.parse import urlencode
@@ -464,7 +465,7 @@ async def run_stage8_reliability_tests():
         # integration section. Keep fakeredis for the unit scenarios above.
         redis_ready = await redis_manager.init(
             redis_url=settings.REDIS_URL,
-            channel="sqms:events:stage85",
+            channel=os.environ.get("SQMS_TEST_REDIS_CHANNEL", "sqms:events:stage85"),
             start_listener=True,
         )
         assert redis_ready is True, "Configured isolated Redis must be ready for the app integration scenarios."

@@ -1,6 +1,6 @@
 # SQMS Portfolio Deployment Readiness
 
-**Assessment date:** 2026-12-11; Neon verification addendum: 2026-12-12
+**Assessment date:** 2026-12-12
 **Status:** The Neon database connection and schema initialization are verified. The SQMS application has not been deployed; Render and Upstash have not been configured.
 **Intent:** Public portfolio demonstration with synthetic data, not a live institutional or commercial canteen.
 
@@ -9,7 +9,7 @@
 | Proposed component | Assessment from SQMS source | Conditions and limitations |
 | --- | --- | --- |
 | Render Static Site | **Compatible.** Vite produces static output in `frontend/dist`; React Router uses browser history. | Configure build root `frontend`, `npm ci`, `npm run build`, publish `dist`, and add `/*` rewrite to `/index.html`. Set the three `VITE_*` values at build time; they are public. The live API hostname is not known yet. |
-| Render Web Service | **Compatible with configuration.** FastAPI/Uvicorn can bind `0.0.0.0` and the platform `PORT`; the application exposes HTTP health routes and WebSockets on the same app. | Run one worker/instance for the initial demonstration. Bind to `$PORT`, use `/health/ready` for dependency readiness, and configure proxy-header trust only for validated Render proxy addresses. Render terminates external TLS and forwards to the app. |
+| Render Web Service | **Source-compatible in conservative mode; not live-verified.** FastAPI/Uvicorn can bind `0.0.0.0` and the platform `PORT`; the application exposes HTTP health routes and WebSockets on the same app. | Run one worker/instance, use `/health/ready`, and disable Uvicorn proxy-header processing. SQMS ignores forwarded client-IP headers in `render_conservative` mode because Render does not publish an authoritative inbound proxy CIDR list and private-network requests can bypass Cloudflare. Client rate limits therefore use the socket peer and can be shared among visitors. |
 | Neon PostgreSQL | **Direct and pooled connectivity plus schema initialization verified.** SQMS uses PostgreSQL, SQLAlchemy async, and `asyncpg`; both Neon endpoints passed strict client-side TLS checks. | Use the pooled endpoint for runtime evaluation and the direct endpoint for Alembic. Connectivity, parameterized-query, and migration checks were smoke tests, not workload or production-capacity validation. |
 | Upstash Redis | **Promising protocol-level fit; runtime unverified.** SQMS uses Redis TCP for `PING`, Lua `EVAL` rate-limit checks, `SET ... NX EX` single-use tickets, and long-lived Pub/Sub `SUBSCRIBE`/`PUBLISH`. Upstash documents TLS Redis TCP and Pub/Sub commands. | Use the native TLS Redis URL (`rediss://`), not its REST endpoint: SQMS holds a persistent Pub/Sub subscription. Use the database's default logical DB (`/0`); verify URL/DB selection and all used commands in a disposable account. Track the monthly command cap. |
 | GitHub | **Repository setup not ready for publication.** The local Git worktree has extensive uncommitted changes and no remote is configured. | Owner must review the final tracked/untracked file set and approve a public repository and push. Do not rewrite history. A dedicated full-history secret scan remains required before publication. |
@@ -27,11 +27,12 @@ This is not a full application deployment or a provider guarantee. Neon database
 
 ### Backend
 
-- Entrypoint: `app.main:app`; when Render's service root is `backend`, use `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-- Requirements are pinned in `backend/requirements.txt`; the project has no checked-in Python runtime pin. Python 3.11.9 is the version used in the current local virtual environment; declare and verify a supported Render Python 3.11 patch version before deployment.
+- Entrypoint: `app.main:app`; with Render root directory `backend`, build with `pip install -r requirements.txt` and start with `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-proxy-headers`.
+- The local backend virtual environment uses Python 3.11.9. For staging, set `PYTHON_VERSION=3.11.18`, the current upstream 3.11 security release; Render requires a fully qualified version and documents support for released versions. Python 3.11.18 is source-only, while SQMS has only been exercised locally on 3.11.9, so confirm Render can build that runtime and run the deployment smoke before accepting it. Render's current default is 3.14.10 for newly created services; do not rely on that moving default without a compatibility run.
 - The current app's lifespan connects Redis, starts its listener, and closes Redis and database resources at shutdown. Alembic migrations are **not** run automatically by application startup. Apply migrations once, as a controlled release operation, against the intended synthetic demo database.
 - Health routes include `/health`, `/health/live`, `/health/db`, and `/health/ready`. Readiness checks PostgreSQL and Redis when production or rate limiting requires Redis; a dependency failure returns 503.
-- Uvicorn needs the platform-provided port and must listen on `0.0.0.0`. Forwarded scheme/client information must only be trusted from identified proxy hops. Production `TRUSTED_PROXY_IPS` validation rejects an empty list; rate limiting uses this list to accept `X-Forwarded-For` only from explicitly trusted direct peers. Do not use `*` as a substitute.
+- Uvicorn must listen on `0.0.0.0:$PORT` with `--no-proxy-headers`. Render sets Python `FORWARDED_ALLOW_IPS=*` by default; override it with `127.0.0.1,::1` and keep the explicit CLI flag. Application proxy modes are `direct` (local), `trusted_cidrs` (verified CIDRs only), and `render_conservative` (Render runtime markers plus configured HTTPS origin; ignores X-Forwarded-For and X-Forwarded-Proto). Render does not document fixed inbound proxy CIDRs, and its private network bypasses Cloudflare. The Render mode uses configured HTTPS/WSS scheme but the direct socket peer for rate-limit and metrics identity. Metrics must remain disabled in this mode.
+- Production WebSocket Origin validation requires exactly one Origin matching `CORS_ALLOWED_ORIGINS`; missing and duplicate Origin values are rejected outside local development. Signed, single-use ticket authentication and user/assignment authorization remain required independently.
 - Application SQLAlchemy pool capacity is 15 per process (5 pool + 10 overflow), with 30-second checkout wait. One worker may therefore create up to 15 PostgreSQL connections; include this in Neon connection-limit and memory review. Do not increase worker count without recalculating pool connections and validating the host resources.
 - The application stores no uploaded files in the inspected routes. Do not add local file persistence to a Render free web service: its filesystem is ephemeral.
 
@@ -72,6 +73,8 @@ On a 512 MB Render API instance, 0.1 CPU, an external database, and the stated p
 
 ## 4. GitHub and public repository readiness
 
+The repository-state findings below are a **2026-12-11 pre-publication snapshot**. They were superseded when the owner authorized and verified publication to `https://github.com/sarathnivas001-io/smart-queue-management-system`; the old “no remote/not published” statements describe that earlier checkpoint, not the current publication status. This deployment-compatibility task does not modify the remote or Git history.
+
 ### Findings
 
 - `.gitignore` excludes `.env`/`.env.*` (with `.env.example` exceptions), Python/Node virtual environments and build output, local databases, logs, dumps, private keys, browser test output, and the temporary `.tmp/` verification directory.
@@ -100,9 +103,9 @@ The current app allows mutable order/queue and administrative workflows. Anonymo
 ### Present in source (not target-verified)
 
 - Backend RBAC/resource scope, fresh database-backed role checks, server-side order validation, atomic order/token persistence, idempotency, and historical order snapshots.
-- Config validation in production requires `DEBUG=false`, a non-placeholder `SECRET_KEY` of at least 32 characters, explicit HTTPS CORS origins, explicit allowed hosts, explicit trusted proxy addresses, positive rate-limit settings, Redis-backed rate limiting, single-use WebSocket tickets, and fail-closed ticket consumption.
+- Config validation in production requires `DEBUG=false`, a non-placeholder `SECRET_KEY` of at least 32 characters, exact HTTPS CORS origins, exact allowed hosts, a valid explicit proxy mode, positive rate-limit settings, Redis-backed rate limiting, single-use WebSocket tickets, and fail-closed ticket consumption. CIDR mode rejects malformed/catch-all ranges; Render mode requires runtime markers and exact hostname/HTTPS URL agreement.
 - CORS allows credentials and is configured from `CORS_ALLOWED_ORIGINS`; origins must be exact and limited to the single intended frontend.
-- Security headers include CSP, `X-Content-Type-Options`, frame denial, `Referrer-Policy`, and `Permissions-Policy`; HSTS is added when the production request scheme is HTTPS. Confirm proxy scheme handling so HSTS is actually emitted behind TLS termination.
+- Security headers include CSP, `X-Content-Type-Options`, frame denial, `Referrer-Policy`, and `Permissions-Policy`; Render mode sets the ASGI scheme from validated `RENDER_EXTERNAL_URL`, not request headers, so the existing HSTS middleware emits HSTS. Render edge HTTPS redirect and HSTS behavior still need live staging verification.
 - Readiness checks configured PostgreSQL and Redis. `/metrics` is disabled by default and network-restricted when enabled.
 
 ### Still required before a public demonstration
@@ -120,13 +123,34 @@ The current app allows mutable order/queue and administrative workflows. Anonymo
 | `SECRET_KEY` | Newly generated random secret (32+ characters), never reused from local/test environments. |
 | `CORS_ALLOWED_ORIGINS` | JSON list containing only the deployed frontend `https://` origin. |
 | `ALLOWED_HOSTS` | JSON list containing the exact backend hostname. |
-| `TRUSTED_PROXY_IPS` | JSON list of verified direct proxy CIDRs; do not guess or use `0.0.0.0/0`. |
+| `PROXY_MODE` | `render_conservative`; no forwarded client IP is trusted. This mode requires Render's automatic runtime markers. |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1`; additionally run Uvicorn with `--no-proxy-headers`. This overrides Render Python's documented `*` default. |
+| `TRUSTED_PROXY_IPS` | Empty/unset for `render_conservative`. Set only for `trusted_cidrs` after obtaining a verified immediate-peer CIDR list. |
 | `REDIS_SINGLE_USE_TICKETS` | `true` |
 | `REDIS_TICKET_FAIL_CLOSED` | `true` |
 | `RATE_LIMIT_ENABLED` | `true` |
-| `METRICS_ENABLED` | `false` unless a separately reviewed access plan exists. |
+| `METRICS_ENABLED` | `false` (enforced for Render conservative mode). |
 
-Also configure Uvicorn's forwarded-header allowlist (`FORWARDED_ALLOW_IPS`) from current platform-published proxy addresses and verify that scheme/client IPs are interpreted correctly. Exact values require the approved Render service/domain and current ingress documentation; none are filled in here.
+Render supplies `RENDER=true`, `RENDER_SERVICE_ID`, `RENDER_EXTERNAL_HOSTNAME`, and `RENDER_EXTERNAL_URL`; SQMS validates these before enabling `render_conservative`. Set `ALLOWED_HOSTS` to the exact backend hostname and `CORS_ALLOWED_ORIGINS` to the exact deployed frontend origin. WebSocket Origin checks use that same explicit frontend-origin list. The backend's `/health/ready` is the Render health-check path. Do not add `X-Forwarded-For` trust until the immediate ingress peer can be authenticated and private/direct requests are separately constrained.
+
+**Render conservative-mode limit:** all unauthenticated visitors that arrive through the same socket peer share the IP component of login and WebSocket limits. Account identity remains a separate login bucket; authenticated reads, orders, and administrative actions retain user-ID buckets. This is spoof-resistant but can cause cross-user throttling and is not G18 production capacity evidence.
+
+For `render_conservative`, do **not** add Render or Cloudflare addresses to Uvicorn's forwarded-header allowlist. Set `FORWARDED_ALLOW_IPS=127.0.0.1,::1` and keep `--no-proxy-headers`; the app derives only the external scheme from the validated Render URL and takes HTTP/WebSocket client identity from the socket peer. This avoids accepting forwarded identity from either public or private-network callers. It does not recover a visitor's actual IP, and shared socket peers can cause cross-visitor throttling.
+
+Render inbound IP rules are not an ingress-proxy identity mechanism: they filter public callers before the service and do not apply to private-network requests. Service-level rules also require Scale or Enterprise, so they are not a zero-cost replacement for verified proxy CIDRs.
+
+### Bounded Render staging verification (not yet run)
+
+Run this only after separate deployment approval, using an isolated synthetic staging database and Redis instance, one backend worker, and no production/demo data. Do not create a public diagnostic route or log raw request headers. Keep `RATE_LIMIT_ENABLED=true`, use existing thresholds, keep `METRICS_ENABLED=false`, and leave Stage 12.2 deferred.
+
+1. **Configuration and startup:** Set the environment/configuration in the table below, use the exact backend hostname in `ALLOWED_HOSTS`, the exact frontend HTTPS origin in `CORS_ALLOWED_ORIGINS`, and `/health/ready` as the health-check path. Confirm startup succeeds with Render's runtime markers, fails if they are missing/mismatched, and does not accept `FORWARDED_ALLOW_IPS=*` in production. Apply migrations only to the newly approved synthetic database as a separate release operation.
+2. **Host, HTTPS and headers:** Make one HTTP request and confirm Render returns a 301/308 to the same host over HTTPS without a loop. Confirm HTTPS `/health/ready` returns 200 and includes `Strict-Transport-Security: max-age=31536000; includeSubDomains`; `/health/live` returns 200. Confirm an unlisted Host is rejected. Test a CORS preflight from the exact frontend origin and one unlisted origin; only the configured origin may receive `Access-Control-Allow-Origin`.
+3. **Spoofed forwarded headers and login limits:** From one controlled public client, keep connections as stable as possible and submit six invalid login attempts within one 60-second window, using a different synthetic email per request and varying/duplicating `X-Forwarded-For` values (including loopback and unrelated test addresses). With the default login limit of five, the first five should reach ordinary invalid-credential handling and the sixth should receive 429 with `Retry-After`; changing XFF must not create a new quota. Repeat from a controlled private-network caller, if one already exists, using different forged XFF values. Do not expose a route or response field that returns the selected identity. If the peer changes across requests and the IP limit cannot be shown to hold, record that limitation and keep G18/G19 open.
+4. **WebSocket and tickets:** From the exact configured frontend origin, obtain a short-lived ticket and establish WSS; confirm the normal authenticated connection acknowledgement. Confirm an unlisted, missing, or duplicate Origin is rejected with policy close 1008 even when a valid ticket is supplied; confirm a ticket replay is rejected. Use 11 distinct synthetic accounts with fresh tickets within one 60-second window to exercise the default 10-attempt WebSocket peer limit; the extra handshake should be rejected with close code 1013. Keep Redis fail-closed and verify that ticket consumption remains single-use.
+5. **Metrics and direct/private path:** Confirm `/metrics` returns 404 from the public URL with and without forged XFF. If an already-authorized private Render caller is available, send a request with forged forwarding headers and confirm it cannot affect the public client's rate-limit bucket or change HTTPS/HSTS behavior. If that private path cannot be checked without creating an additional resource, record it as unverified and do not claim G19.
+6. **Cleanup and evidence:** Use only synthetic identities and task-created records, then remove those synthetic records using the approved staging cleanup procedure. Keep secrets out of output. Record request status/close codes, allowed-origin behavior, TLS/redirect/HSTS observations, readiness, Redis ticket replay, and any quota limitation. Stop the staging service when the bounded review ends.
+
+**Reject the Render-specific deployment profile and keep the Render deployment blocked** if production accepts wildcard proxy trust, XFF changes a rate-limit identity/outcome, an unlisted/missing Origin is accepted, a ticket replay succeeds, metrics is publicly available, host/HTTPS protections fail, or the controlled private path can forge an identity. A staging run can validate the conservative design's observed behavior but cannot prove true visitor-IP attribution or production rate-limit capacity. Do not mark G18 or G19 passed from this procedure alone.
 
 ## 7. Deployment sequence after separate approval
 
@@ -134,9 +158,9 @@ Also configure Uvicorn's forwarded-header allowlist (`FORWARDED_ALLOW_IPS`) from
 2. Review the worktree and scan full Git history plus selected screenshots/artifacts. Rotate any real credential ever committed. Publish the approved code only after this review.
 3. Create a **new dedicated** Neon database and Upstash Redis database in appropriate nearby regions. Keep synthetic demo data separate from local, manual-QA, performance, and historical databases.
 4. Validate Neon connection/TLS/asyncpg behavior and current connection limits; validate Upstash TLS, Lua `EVAL`, `SET NX EX`, `PING`, and persistent Pub/Sub with a disposable smoke test. Check quotas and alert thresholds.
-5. Set backend secret/config variables using exact provisioned URLs and hostnames. Verify production settings validation and determine safe Render proxy CIDRs and forwarded-header settings.
+5. Set backend secret/config variables using exact provisioned URLs and hostnames. For staging use `PROXY_MODE=render_conservative`, `FORWARDED_ALLOW_IPS=127.0.0.1,::1`, and the documented no-proxy Uvicorn command. Do not set guessed proxy CIDRs.
 6. The configured Neon database is initialized at the current Alembic head. Before connecting an application, reconfirm the target project and `alembic current`; use the direct endpoint for migrations to any new target. Verify backups/export and recovery steps before exposing the API.
-7. Deploy the backend from `backend/`, one worker/instance, binding `0.0.0.0:$PORT`; use `/health/ready`. Verify HTTPS redirect/TLS, headers, CORS, allowed hosts, health and redacted logs.
+7. Deploy the backend from `backend/`, one worker/instance, using the exact build/start commands above and `/health/ready`. Verify HTTPS redirect/TLS, HSTS, spoofed-header resistance, host/CORS/Origin checks, readiness and redacted logs. Measure shared-peer rate-limit contention before any public demonstration.
 8. Deploy the static frontend from `frontend/`; build with `npm ci`/`npm run build`, publish `dist`, add SPA rewrite `/* -> /index.html`, and inject public API/backend HTTPS plus WebSocket WSS URLs at build time.
 9. Seed only approved synthetic demo data and role-scoped accounts. Confirm no privileged credentials are exposed. Verify customer order-to-staff fulfillment, queue updates, reconnect/REST reconciliation, role denial, reset/recovery and mobile/desktop entry paths.
 10. Complete G18 workload/capacity review and target-specific G19 checks. Review provider quotas, cold starts, failure behavior, data export, and account spend controls. Publish a live URL only after a separate explicit go-live approval.
@@ -152,7 +176,7 @@ No platform configuration file was added: service identifiers, frontend/API host
 
 ## Provider references
 
-- [Render free-plan limits](https://render.com/docs/free), [web services and port binding](https://render.com/docs/web-services), [WebSockets](https://render.com/docs/websocket), [static-site SPA rewrites](https://render.com/docs/redirects-rewrites), and [compute-plan specs](https://render.com/docs/compute-plans).
+- [Render free-plan limits](https://render.com/docs/free), [web services and port binding/TLS termination](https://render.com/docs/web-services), [environment variables](https://render.com/docs/environment-variables), [Python version selection](https://render.com/docs/python-version), [inbound IP rules](https://render.com/docs/inbound-ip-rules), [WebSockets](https://render.com/docs/websocket), [static-site SPA rewrites](https://render.com/docs/redirects-rewrites), and [compute-plan specs](https://render.com/docs/compute-plans). See the [Python 3.11.18 release notes](https://www.python.org/downloads/release/python-31118/) for its source-only security-release status.
 - [Neon Free-plan limits](https://neon.com/docs/introduction/free-plan-limits), [Neon connection pooling](https://neon.com/docs/connect/connection-pooling), and [Neon connection strings](https://neon.com/docs/connect/connect-from-any-app).
 - [Upstash Redis pricing and free quota](https://upstash.com/pricing/redis), [Redis protocol compatibility](https://upstash.com/docs/redis/overall/compatibility), [TLS security](https://upstash.com/docs/redis/features/security), and [TCP Pub/Sub](https://upstash.com/docs/redis/commands/pub-sub/subscribe).
 - [SQLAlchemy asyncpg dialect](https://docs.sqlalchemy.org/en/21/dialects/postgresql.html#asyncpg).

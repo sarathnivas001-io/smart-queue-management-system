@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import logging
 import time
 import uuid
@@ -12,6 +11,7 @@ from collections.abc import Sequence
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
+from app.core.proxy import request_client_ip, trusted_client_ip
 from app.core.redis import redis_manager
 from app.observability.metrics import RATE_LIMIT_DECISIONS, RATE_LIMIT_DURATION, record_redis_unavailable
 from app.observability.redis import observe_redis_operation
@@ -44,33 +44,6 @@ end
 if retry_key ~= '' then redis.call('SET', retry_key, '1', 'PX', window_ms, 'NX') end
 return {1, 0}
 """
-
-
-def trusted_client_ip(peer_ip: str | None, forwarded_for: str | None,
-                      trusted_proxies: Sequence[str] | None = None) -> str:
-    """Honor X-Forwarded-For only when the direct TCP peer is explicitly trusted."""
-    try:
-        peer = ipaddress.ip_address(peer_ip or "")
-    except ValueError:
-        return "unknown"
-    networks = []
-    for entry in trusted_proxies if trusted_proxies is not None else settings.TRUSTED_PROXY_IPS:
-        try:
-            networks.append(ipaddress.ip_network(entry, strict=False))
-        except ValueError:
-            logger.error("Ignoring invalid TRUSTED_PROXY_IPS entry")
-    if not any(peer in network for network in networks) or not forwarded_for:
-        return str(peer)
-    chain = [part.strip() for part in forwarded_for.split(",") if part.strip()]
-    current = peer
-    for candidate in reversed(chain):
-        if not any(current in network for network in networks):
-            break
-        try:
-            current = ipaddress.ip_address(candidate)
-        except ValueError:
-            return str(peer)
-    return str(current)
 
 
 def _key_component(value: str) -> str:
@@ -151,8 +124,5 @@ async def enforce_order_policy(user_id: int, idempotency_key: str | None) -> Non
 
 
 async def limit_login(request: Request, normalized_email: str) -> None:
-    ip = trusted_client_ip(
-        request.client.host if request.client else None,
-        request.headers.get("x-forwarded-for"),
-    )
+    ip = request_client_ip(request)
     await enforce_http_policy("login", [f"ip:{ip}", f"account:{normalized_email}"], settings.RATE_LIMIT_LOGIN_PER_MINUTE)

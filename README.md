@@ -2,7 +2,7 @@
 
 SQMS is a portfolio demonstration of a campus dining queue and order-management application. Customers browse menus and place orders before arriving at a counter; staff advance tokens and fulfill orders; canteen administrators configure their operation; and Super Admins govern accounts and canteens.
 
-This repository demonstrates application engineering and verification. It is not a commercial food-service product or a production-scale service. There is no live public deployment yet.
+This repository demonstrates application engineering and verification. An initial hosted portfolio deployment is available at [SQMS Web](https://sqms-web-g3lg.onrender.com), backed by [SQMS API](https://sqms-api-d752.onrender.com), Neon PostgreSQL, and Upstash Redis. The owner reports successful startup/readiness and eight hosted frontend integration checks. Full hosted application acceptance and production readiness have not been established. SQMS is not a commercial food-service product or a production-scale service.
 
 ## What it demonstrates
 
@@ -113,6 +113,8 @@ Recorded project evidence (scope and limitations are documented in the [public v
 
 To run the isolated full regression, follow the destructive-test safeguards in [`AGENTS.md`](AGENTS.md) and use a fresh disposable `sqms_test_*` database plus an explicitly selected non-default loopback API. Never run destructive suites against development, production, or retained evidence databases.
 
+The cloud-demo target and seeder checks are a separate focused suite, not part of the 61-suite consolidated runner. Its database scenario requires a freshly migrated, loopback-only `sqms_test_*` database selected through process-level `DATABASE_URL` and `SQMS_CLOUD_SEED_TEST_DATABASE_URL`; it never contacts hosted services. See [`docs/PORTFOLIO_DEPLOYMENT_READINESS.md`](docs/PORTFOLIO_DEPLOYMENT_READINESS.md#locally-verified-cloud-demo-initialization-tooling).
+
 ## Screenshots
 
 Sanitized role and workflow captures are in [`artifacts/public/screenshots/`](artifacts/public/screenshots/):
@@ -121,11 +123,11 @@ Sanitized role and workflow captures are in [`artifacts/public/screenshots/`](ar
 - [Customer order confirmation, light theme](artifacts/public/screenshots/customer-order-confirmation-light.png)
 - [Staff kitchen orders, dark theme](artifacts/public/screenshots/staff-kitchen-orders-dark.png)
 
-These captures use synthetic QA data. Browser chrome and local address bars were removed for publication. No hosted demo screenshot or live-site claim is made.
+These captures use synthetic QA data. Browser chrome and local address bars were removed for publication. They are local QA captures; no hosted screenshot is included.
 
 ## Demo and deployment status
 
-No public demo URL or demo credentials are published. Stage 12.2 Prometheus/Grafana runtime verification remains deferred and unaccepted; it is optional for normal local development. Production deployment is not approved, and production readiness is not claimed. See [`docs/PORTFOLIO_DEPLOYMENT_READINESS.md`](docs/PORTFOLIO_DEPLOYMENT_READINESS.md) for the hosting assessment, remaining blockers, and an ordered deployment plan.
+The hosted portfolio URLs are public, but no demo credentials are published. The owner reports that the backend started successfully, Upstash Redis connected and subscribed to Pub/Sub, `/health/ready` reported database and Redis connected, and eight manual hosted frontend integration checks passed for Customer registration, login, and dashboard loading. One synthetic Customer was created during that testing. Full hosted acceptance, seeded role workflows, capacity, recovery, and target-specific security verification remain pending. Stage 12.2 Prometheus/Grafana runtime verification remains deferred and unaccepted; it is optional for normal development. G18 and G19 remain unverified for production. See [`docs/PORTFOLIO_DEPLOYMENT_READINESS.md`](docs/PORTFOLIO_DEPLOYMENT_READINESS.md) for current deployment status, safe demo initialization, and remaining checks.
 
 ## Known limitations
 

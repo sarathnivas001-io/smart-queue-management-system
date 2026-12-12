@@ -4,6 +4,7 @@ Set SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP=true explicitly before invoking. Passwords
 are entered interactively and are never accepted as command-line arguments.
 """
 import asyncio
+import argparse
 import getpass
 import os
 import re
@@ -13,22 +14,88 @@ from pathlib import Path
 from sqlalchemy import select
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_task_engine = None
 
-from app.core.security import get_password_hash
-from app.database import AsyncSessionLocal, engine
-from app.models.audit import AuditLog
-from app.models.enums import UserRole
-from app.models.user import User
-from app.services.super_admin_governance import (
-    active_super_admin_count,
-    lock_super_admin_governance,
-)
-
-
-async def bootstrap() -> int:
+async def bootstrap(*, cloud_mode: bool = False) -> int:
+    global _task_engine
     if os.environ.get("SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP", "").lower() != "true":
         print("Bootstrap is disabled. Set SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP=true for this one-time operator action.")
         return 2
+
+    expected_target = None
+    heads = None
+    raw_database_url = None
+    if cloud_mode:
+        from app.core.cloud_initialization import (
+            CloudInitializationError,
+            expected_cloud_target_from_environment,
+            repository_alembic_heads,
+            require_cloud_initialization_opt_in,
+            require_customer_promotion_allowed,
+            verify_cloud_database_target,
+        )
+
+        try:
+            require_cloud_initialization_opt_in()
+            # Do not allow pydantic-settings to fall back to backend/.env for a
+            # cloud target. DATABASE_URL must be explicitly process-scoped.
+            raw_database_url = os.environ.get("DATABASE_URL", "")
+            if not raw_database_url:
+                raise CloudInitializationError("Cloud bootstrap requires DATABASE_URL in the process environment.")
+            expected_target = expected_cloud_target_from_environment()
+            repository_root = Path(__file__).resolve().parents[2]
+            heads = repository_alembic_heads(repository_root)
+        except CloudInitializationError as exc:
+            print(str(exc))
+            return 2
+
+    # Delay application imports until the cloud opt-in and explicit target URL
+    # checks have passed. The ordinary local invocation remains unchanged.
+    from app.core.security import get_password_hash
+    from app.database import AsyncSessionLocal, database_config, engine
+    _task_engine = engine
+    if cloud_mode:
+        # The local development settings file may enable SQLAlchemy echo. Never
+        # log bind parameters for a cloud bootstrap, especially password hashes.
+        engine.echo = False
+    from app.models.audit import AuditLog
+    from app.models.enums import UserRole
+    from app.models.user import User
+    from app.services.super_admin_governance import (
+        active_super_admin_count,
+        lock_super_admin_governance,
+    )
+
+    if cloud_mode:
+        try:
+            from app.core.config import settings
+            from app.core.cloud_initialization import CloudInitializationError
+
+            if str(settings.DATABASE_URL) != raw_database_url:
+                raise CloudInitializationError("Loaded database target differs from the explicit process URL.")
+            print("Cloud bootstrap target preflight (read-only):")
+            print(f"  Neon endpoint: {expected_target.neon_host}")
+            print(f"  Expected Neon branch: {expected_target.neon_branch_id}")
+            print(f"  Database / role: {expected_target.database} / {expected_target.database_user}")
+            print(f"  Required Alembic revision: {expected_target.alembic_revision}")
+            print("Type the exact Neon branch ID shown in the Neon Console to confirm its endpoint mapping.")
+            verified = await verify_cloud_database_target(
+                engine,
+                raw_database_url,
+                expected_target,
+                heads,
+                confirmed_branch_id=input("Neon branch ID: ").strip(),
+                connect_args=database_config.connect_args,
+            )
+            print(
+                "Verified read-only target: "
+                f"{verified.neon_host}/{verified.database} as {verified.database_user}; "
+                f"revision {verified.alembic_revision}; TLS {verified.tls_version}."
+            )
+        except CloudInitializationError as exc:
+            print(str(exc))
+            await engine.dispose()
+            return 2
 
     email = input("Super Admin email: ").strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
@@ -51,6 +118,16 @@ async def bootstrap() -> int:
                 await db.rollback()
                 print("Bootstrap refused: the selected account is inactive. Resolve it through an authorized recovery process.")
                 return 3
+            if cloud_mode and existing is not None:
+                try:
+                    require_customer_promotion_allowed(
+                        cloud_mode=True,
+                        existing_role=existing.role.value,
+                    )
+                except CloudInitializationError as exc:
+                    await db.rollback()
+                    print(f"Cloud bootstrap refused: {exc}")
+                    return 3
 
             old_role = existing.role.value if existing is not None else None
 
@@ -111,12 +188,24 @@ async def bootstrap() -> int:
             return 1
 
 
-async def main() -> int:
-    try:
-        return await bootstrap()
-    finally:
-        await engine.dispose()
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bootstrap the first SQMS Super Admin.")
+    parser.add_argument(
+        "--cloud",
+        action="store_true",
+        help="Require explicit cloud target, branch, database, TLS, and migration verification.",
+    )
+    args = parser.parse_args()
+
+    async def run() -> int:
+        try:
+            return await bootstrap(cloud_mode=args.cloud)
+        finally:
+            if _task_engine is not None:
+                await _task_engine.dispose()
+
+    return asyncio.run(run())
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    sys.exit(main())

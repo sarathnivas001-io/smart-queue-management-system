@@ -1,20 +1,20 @@
 # SQMS Portfolio Deployment Readiness
 
 **Assessment date:** 2026-12-12
-**Status:** The Neon database connection and schema initialization are verified. The SQMS application has not been deployed; Render and Upstash have not been configured.
+**Status (2026-12-12):** The owner reports an initial hosted portfolio deployment at [SQMS Web](https://sqms-web-g3lg.onrender.com) and [SQMS API](https://sqms-api-d752.onrender.com), using Neon PostgreSQL and Upstash Redis. Backend startup succeeded; `/health/ready` returned `status=ready`, `database=connected`, and `redis=connected`; Redis connection and Pub/Sub subscription succeeded; and eight hosted Customer registration/login/dashboard integration checks passed. Hosted demo-data initialization and full hosted application acceptance remain pending. This is not a production-readiness acceptance.
 **Intent:** Public portfolio demonstration with synthetic data, not a live institutional or commercial canteen.
 
 ## 1. Hosting assessment
 
 | Proposed component | Assessment from SQMS source | Conditions and limitations |
 | --- | --- | --- |
-| Render Static Site | **Compatible.** Vite produces static output in `frontend/dist`; React Router uses browser history. | Configure build root `frontend`, `npm ci`, `npm run build`, publish `dist`, and add `/*` rewrite to `/index.html`. Set the three `VITE_*` values at build time; they are public. The live API hostname is not known yet. |
-| Render Web Service | **Source-compatible in conservative mode; not live-verified.** FastAPI/Uvicorn can bind `0.0.0.0` and the platform `PORT`; the application exposes HTTP health routes and WebSockets on the same app. | Run one worker/instance, use `/health/ready`, and disable Uvicorn proxy-header processing. SQMS ignores forwarded client-IP headers in `render_conservative` mode because Render does not publish an authoritative inbound proxy CIDR list and private-network requests can bypass Cloudflare. Client rate limits therefore use the socket peer and can be shared among visitors. |
-| Neon PostgreSQL | **Direct and pooled connectivity plus schema initialization verified.** SQMS uses PostgreSQL, SQLAlchemy async, and `asyncpg`; both Neon endpoints passed strict client-side TLS checks. | Use the pooled endpoint for runtime evaluation and the direct endpoint for Alembic. Connectivity, parameterized-query, and migration checks were smoke tests, not workload or production-capacity validation. |
-| Upstash Redis | **Promising protocol-level fit; runtime unverified.** SQMS uses Redis TCP for `PING`, Lua `EVAL` rate-limit checks, `SET ... NX EX` single-use tickets, and long-lived Pub/Sub `SUBSCRIBE`/`PUBLISH`. Upstash documents TLS Redis TCP and Pub/Sub commands. | Use the native TLS Redis URL (`rediss://`), not its REST endpoint: SQMS holds a persistent Pub/Sub subscription. Use the database's default logical DB (`/0`); verify URL/DB selection and all used commands in a disposable account. Track the monthly command cap. |
-| GitHub | **Repository setup not ready for publication.** The local Git worktree has extensive uncommitted changes and no remote is configured. | Owner must review the final tracked/untracked file set and approve a public repository and push. Do not rewrite history. A dedicated full-history secret scan remains required before publication. |
+| Render Static Site | **Initial deployment reported live** at [SQMS Web](https://sqms-web-g3lg.onrender.com). Vite produces static output in `frontend/dist`; React Router uses browser history. | Initial hosting does not itself verify deep-link refresh, full workflows, or production readiness. Keep the three `VITE_*` values public and free of secrets. |
+| Render Web Service | **Initial hosted service deployment reported successful; full target acceptance pending.** FastAPI/Uvicorn can bind `0.0.0.0` and the platform `PORT`; the owner reports startup/readiness and eight hosted frontend integration checks. | The initial smoke is not the bounded proxy-security, load, backup/recovery, or full role-workflow acceptance. Keep one worker, `/health/ready`, and Uvicorn proxy headers disabled. In `render_conservative`, forwarded client identity is ignored and limits may be shared among visitors. |
+| Neon PostgreSQL | **Direct and pooled connectivity, TLS smoke, migration initialization, and hosted readiness reported verified.** SQMS uses PostgreSQL, SQLAlchemy async, and `asyncpg`. | Use the pooled endpoint for runtime evaluation and the direct endpoint for controlled migrations and future guarded initialization. Smoke checks are not workload or production-capacity validation. The owner-reported hosted test has since registered one synthetic Customer, so the earlier post-migration empty-table snapshot is historical. |
+| Upstash Redis | **Initial hosted connection and Pub/Sub subscription reported successful.** SQMS uses Redis TCP for `PING`, Lua `EVAL` rate limits, `SET ... NX EX` single-use tickets, and persistent Pub/Sub. | Use the native TLS Redis URL (`rediss://`), not REST. The initial startup smoke does not establish sustained Pub/Sub recovery, command quotas, or workload behavior. |
+| GitHub | **Published to the owner's public repository.** The repository was reviewed and pushed to `https://github.com/sarathnivas001-io/smart-queue-management-system`. | Do not include local credentials, operational manifests, or unreviewed evidence in later commits. |
 
-This is not a full application deployment or a provider guarantee. Neon database connectivity, TLS, and schema results are recorded below. Public provider limits can change; reconfirm them in the dashboards immediately before service creation.
+This records an initial hosted evaluation deployment, not complete application acceptance or a provider guarantee. The eight frontend checks are owner-reported and covered Customer registration, login, and dashboard loading only. Public provider limits can change; reconfirm them in provider dashboards before changing resources or plans.
 
 ## 2. Source-level compatibility details
 
@@ -49,7 +49,7 @@ This is not a full application deployment or a provider guarantee. Neon database
 
 - Direct and pooled URLs both connected to `neondb` on PostgreSQL 18.7. Their endpoint identifiers matched; the credential file remained ignored and untracked.
 - Both client connections negotiated TLS 1.3 with strict certificate and hostname verification. `pg_stat_ssl.ssl` reported `false` on both connections despite the client TLS handshake; that server-side view discrepancy was not independently explained and is retained as a limitation.
-- The direct database was empty before migration. Existing Alembic revisions were applied in order and current revision is `4e2d91b6a701`. The resulting public schema has 11 tables, 43 indexes, and 14 foreign keys; the 10 application tables contain no records.
+- The direct database was empty before migration. Existing Alembic revisions were applied in order and current revision is `4e2d91b6a701`. The resulting public schema has 11 tables, 43 indexes, and 14 foreign keys. That verification snapshot had no application records; the later owner-reported hosted Customer registration means this is no longer a current empty-database claim.
 - Read-only smokes passed on direct and pooled endpoints, including transaction read-only state, connection close/reacquire, and repeated parameterized queries through the pooled endpoint. This does not establish sustained load behavior or production pool capacity.
 - **Runtime recommendation:** evaluate the pooled endpoint for the app's normal `DATABASE_URL`; keep direct Neon connectivity for migrations. Before production, validate the application's 5 + 10 SQLAlchemy pool against Neon limits and confirm the server-side TLS reporting discrepancy with provider diagnostics if needed.
 
@@ -71,7 +71,7 @@ The target is **$0/month only while every service remains within its then-curren
 
 On a 512 MB Render API instance, 0.1 CPU, an external database, and the stated pool ceiling are tight for a full FastAPI app and WebSockets. No memory/load test exists for this hosted combination. Treat it as an intermittently available, low-volume portfolio demonstration only; establish acceptable latency and memory under real target configuration before linking it publicly.
 
-## 4. GitHub and public repository readiness
+## 4. GitHub publication and content safety
 
 The repository-state findings below are a **2026-12-11 pre-publication snapshot**. They were superseded when the owner authorized and verified publication to `https://github.com/sarathnivas001-io/smart-queue-management-system`; the old “no remote/not published” statements describe that earlier checkpoint, not the current publication status. This deployment-compatibility task does not modify the remote or Git history.
 
@@ -79,24 +79,71 @@ The repository-state findings below are a **2026-12-11 pre-publication snapshot*
 
 - `.gitignore` excludes `.env`/`.env.*` (with `.env.example` exceptions), Python/Node virtual environments and build output, local databases, logs, dumps, private keys, browser test output, and the temporary `.tmp/` verification directory.
 - `backend/.env.example` contained a local-looking literal PostgreSQL password. It has been replaced in this repository with a placeholder. If that value was ever used as a real password outside the example, rotate it before any public release.
-- Only `backend/.env.example` and `frontend/.env.example` match the tracked environment-template paths; no real `.env` is tracked. The current working tree contains many modified and untracked project files. No Git remote is configured, and nothing was published.
+- Only `backend/.env.example` and `frontend/.env.example` match the tracked environment-template paths; no real `.env` is tracked. At the 2026-12-11 pre-publication snapshot, the worktree had local changes and no remote; the later authorized privacy review and public GitHub publication superseded that state.
 - Local screenshot and verification artifacts are present under `artifacts/`; manually review the exact files selected for a public release. Keep `.tmp/`, QA credential files, database URLs, runtime logs, and test data private.
 - A broad secret scanner such as Gitleaks is not installed in this environment, so full-history secret cleanliness is **not certified**. A targeted Git-history search for the literal local password in the example returned no commits, but that is not equivalent to a full history scan.
 
-### Before making a repository public
+### Before publishing later repository changes
 
 1. Review `git status --short` and every staged file; preserve existing user changes and exclude private runtime data.
 2. Run a dedicated secret scanner across the complete Git history and working tree. Resolve findings by rotating affected secrets; do not rewrite history without explicit approval.
 3. Review screenshots/artifacts for account identifiers, database URLs, credentials, private paths, or user data.
-4. Confirm owner approval of repository visibility and selected branch, then create a reviewed commit and publish only with explicit approval.
+4. Confirm owner approval of the exact files and target branch, then publish reviewed changes only with explicit authorization.
 
-## 5. Demonstration access and data safety proposal
+## 5. Demonstration access and data safety
 
 Do not expose Super Admin credentials or shared privileged credentials publicly. Do not copy local development, QA, performance, or historical records to cloud services.
 
-**Recommended model for owner approval:** an isolated synthetic demo database; a fixed, seeded canteen/menu/session fixture; public self-registration restricted by existing behavior to Customer; short-lived, owner-created Staff and Canteen Admin demo accounts shared only through a controlled channel; no Super Admin account exposed to visitors; and a documented, manually initiated synthetic-data reset procedure. Use unique accounts for any reviewer who needs privileged workflow access rather than a shared admin password.
+**Access model:** keep Super Admin credentials private and out of recruiter access. Public self-registration creates only Customer accounts. If a reviewer needs a ready-made login, share a dedicated Customer credential privately; Customers can create orders, so it is not a read-only account. Keep Canteen Admin and Staff credentials with the owner and demonstrate those workflows by screen share or a separately approved individual account. Never publish shared privileged credentials.
 
-The current app allows mutable order/queue and administrative workflows. Anonymous visitors with customer accounts can create shared orders, and the configured admin roles can mutate the catalog. There is no verified read-only admin mode, automatic reset facility, or per-visitor demo tenant in the current scope. A reset procedure and account access controls must be designed and verified before public access. This proposal does not change registration, authorization, or business logic; obtain owner approval before any such change.
+The hosted app allows mutable order/queue and administrative workflows. Customers can create orders and configured admin roles can mutate the catalog. There is no verified read-only admin mode, automatic reset facility, or per-visitor demo tenant. The public URLs therefore do not imply a data-reset guarantee or safe shared administrative access.
+
+### Locally verified cloud demo initialization tooling
+
+The local-only tooling in `backend/app/core/cloud_initialization.py`, `backend/app/core/cloud_demo_seed.py`, `backend/scripts/bootstrap_super_admin.py`, and `backend/scripts/seed_cloud_demo.py` prepares a guarded future initialization. It is not authorization to execute it against the hosted database. No hosted database, hosted Redis, migration, or hosted seed operation is performed by these scripts during ordinary local development.
+
+- Cloud commands require process-level `DATABASE_URL` and `SQMS_ALLOW_CLOUD_INITIALIZATION=true`. They do not load `backend/.env.neon.local` or any dotenv file. They reject localhost, `sqms_local`, `sqms_test_*`, admin databases, Neon pooler hosts, unexpected host/database/user identities, and any revision other than the current single Alembic head. The only accepted endpoint is the separately supplied direct Neon endpoint; TLS uses the existing strict asyncpg `SSLContext` with certificate and hostname checks.
+- Before every invocation, the operator must compare the expected endpoint and branch ID in the Neon Console and type the exact branch ID. Neon does not expose the branch ID through the application SQL query used here, so endpoint-to-branch mapping is an operator-confirmed control, not a programmatically proven one. Never infer the branch from the database name alone.
+- Create the first active Super Admin separately with `backend/scripts/bootstrap_super_admin.py --cloud`, `SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP=true`, and the cloud target variables. Existing active Super Admins block bootstrap; an existing Customer cannot be promoted in cloud mode. Password input is hidden and uses the existing Argon2 helper. No migration is run.
+- The demo seeder supports `--preflight`, read-only `--dry-run`, and guarded `--execute`. Execute also requires `SQMS_ALLOW_CLOUD_DEMO_SEED=true`, typed confirmation `INITIALIZE SQMS DEMO DATA`, the owner Super Admin ID, and the explicitly supplied existing hosted integration Customer ID. It prompts for eight new passwords without echo and never prints or stores plaintext passwords or hashes.
+- The fixed synthetic data is two canteens, two Canteen Admins with one canteen-wide MANAGER assignment each, four counters, four STAFF/OPERATOR accounts assigned one per counter, five categories per canteen, ten menu items per canteen, two new Customers plus the previously registered Customer (three Customers total), and one ACTIVE session per counter beginning at token zero. It creates no orders. All new account and staff-assignment rows receive the existing audit-log event shapes.
+- A single PostgreSQL transaction, a database advisory transaction lock, unique synthetic emails/codes, and a private manifest make creation atomic and concurrent attempts safe. The manifest is stored outside the repository and records the verified target, stable record IDs, counts, and dataset fingerprint only. It is ignored by Git even if accidentally placed in the repository. Reruns verify those owned IDs and stable relationships without changing account state, order history, session status, or token counters. A missing manifest plus colliding synthetic identifiers fails closed.
+- The manifest is also the recovery record. If the client loses connection during commit, preserve a `prepared` manifest and inspect the exact target and listed IDs before retrying. The tool does not delete rows, reset data, or provide automatic cleanup. Cleanup, if later required, must be a separately reviewed process using the manifest IDs and normal lifecycle rules; never hard-delete orders or historical records.
+
+Focused local verification for this tooling is separate from the standard 61-suite runner. `backend/test_cloud_demo_initialization.py` runs 19 static/guard checks plus one integration scenario; set both `DATABASE_URL` and `SQMS_CLOUD_SEED_TEST_DATABASE_URL` at process scope to a freshly migrated, loopback-only `sqms_test_*` database. The integration scenario verifies no-write dry-run, rollback, concurrent initialization, exact counts/roles/scopes, manifest reconciliation and secret exclusion, Customer preservation, and order/session-state preservation. It never contacts Neon or Redis. The 2026-12-12 run passed 20/20 checks on disposable local PostgreSQL; the separate existing Super Admin governance regression passed all nine pass markers.
+
+For a `prepared` manifest, `--dry-run` accepts only an exact complete owned record set for reconciliation. If it finds zero owned IDs, compare the manifest IDs plus stable demo emails/codes with the confirmed target; only after confirming the transaction left no rows may the operator archive/remove that private manifest and start a new dry-run. Any partial or mismatched set is a stop condition. Never delete application rows to make a retry work.
+
+PowerShell examples for a later, separately approved hosted initialization (all angle-bracket values are placeholders; inject secrets from a private secret manager, not command history):
+
+```powershell
+# Run in a fresh PowerShell process from the repository root.
+Set-Location '<SQMS_REPOSITORY_ROOT>'
+# Inject the direct Neon URL through an approved secret manager; this placeholder is not a usable URL.
+$env:DATABASE_URL = '<DIRECT_NEON_URL_FROM_PRIVATE_SECRET_STORE>' # placeholder only; inject the actual value through an approved secret manager
+$env:SQMS_ALLOW_CLOUD_INITIALIZATION = 'true'
+$env:SQMS_EXPECTED_NEON_HOST = '<EXACT_DIRECT_ENDPOINT_HOST_FROM_NEON_CONSOLE>'
+$env:SQMS_EXPECTED_NEON_BRANCH_ID = '<BRANCH_ID_CONFIRMED_IN_NEON_CONSOLE>'
+$env:SQMS_EXPECTED_DATABASE = '<EXPECTED_DATABASE_NAME>'
+$env:SQMS_EXPECTED_DATABASE_USER = '<EXPECTED_DATABASE_ROLE>'
+$env:SQMS_EXPECTED_ALEMBIC_REVISION = '4e2d91b6a701'
+$manifest = Join-Path $env:LOCALAPPDATA 'SQMS\demo.sqms-cloud-demo-manifest.json'
+New-Item -ItemType Directory -Force (Split-Path $manifest) | Out-Null
+backend\.venv\Scripts\python.exe backend\scripts\seed_cloud_demo.py --preflight
+# If (and only if) no active Super Admin exists, bootstrap it separately:
+$env:SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP = 'true'
+backend\.venv\Scripts\python.exe backend\scripts\bootstrap_super_admin.py --cloud
+# Replace 123 and 456 with read-verified account IDs, then review the read-only plan:
+backend\.venv\Scripts\python.exe backend\scripts\seed_cloud_demo.py --dry-run --manifest $manifest --owner-super-admin-id 123 --preserve-customer-id 456
+# Only after reviewing preflight and dry-run output, and after separate owner authorization:
+$env:SQMS_ALLOW_CLOUD_DEMO_SEED = 'true'
+backend\.venv\Scripts\python.exe backend\scripts\seed_cloud_demo.py --execute --manifest $manifest --owner-super-admin-id 123 --preserve-customer-id 456
+Remove-Item Env:DATABASE_URL, Env:SQMS_ALLOW_CLOUD_INITIALIZATION, Env:SQMS_ALLOW_CLOUD_DEMO_SEED, Env:SQMS_ALLOW_SUPER_ADMIN_BOOTSTRAP, Env:SQMS_EXPECTED_NEON_HOST, Env:SQMS_EXPECTED_NEON_BRANCH_ID, Env:SQMS_EXPECTED_DATABASE, Env:SQMS_EXPECTED_DATABASE_USER, Env:SQMS_EXPECTED_ALEMBIC_REVISION -ErrorAction SilentlyContinue
+```
+
+The bootstrap command is a separate one-time action and only succeeds if there is no active Super Admin; if one already exists, skip bootstrap and use that account's authorized workflow instead. Replace numeric IDs with read-verified IDs. The sample command block is documentation only: no cloud values are stored by this tool. Inject `DATABASE_URL` through a private secret manager rather than shell history, keep it and opt-in variables scoped to the short-lived process, then clear them when it closes. This local-tooling authorization does not authorize actual cloud bootstrap or demo-data execution.
+
+After a future authorized seed, verify counts and scopes against the manifest, confirm the existing Customer's role and credential hash remain unchanged, verify four active sessions at token zero, then exercise the customer-to-staff order lifecycle, live queue events, reconnect/REST reconciliation, and role denials. Recruiters should receive no Super Admin login; a Customer account may be shared through a private channel only after the owner accepts that it can create synthetic orders.
 
 ## 6. Security assessment against G18/G19
 
@@ -139,9 +186,9 @@ For `render_conservative`, do **not** add Render or Cloudflare addresses to Uvic
 
 Render inbound IP rules are not an ingress-proxy identity mechanism: they filter public callers before the service and do not apply to private-network requests. Service-level rules also require Scale or Enterprise, so they are not a zero-cost replacement for verified proxy CIDRs.
 
-### Bounded Render staging verification (not yet run)
+### Bounded Render proxy/security acceptance (not completed)
 
-Run this only after separate deployment approval, using an isolated synthetic staging database and Redis instance, one backend worker, and no production/demo data. Do not create a public diagnostic route or log raw request headers. Keep `RATE_LIMIT_ENABLED=true`, use existing thresholds, keep `METRICS_ENABLED=false`, and leave Stage 12.2 deferred.
+The owner reports that an initial deployment/startup smoke and eight Customer frontend checks passed; that evidence did not include this bounded proxy/security procedure. Run remaining checks only after separate approval, using the existing approved synthetic resources, one backend worker, and no production data. Do not create a public diagnostic route or log raw request headers. Keep `RATE_LIMIT_ENABLED=true`, use existing thresholds, keep `METRICS_ENABLED=false`, and leave Stage 12.2 deferred.
 
 1. **Configuration and startup:** Set the environment/configuration in the table below, use the exact backend hostname in `ALLOWED_HOSTS`, the exact frontend HTTPS origin in `CORS_ALLOWED_ORIGINS`, and `/health/ready` as the health-check path. Confirm startup succeeds with Render's runtime markers, fails if they are missing/mismatched, and does not accept `FORWARDED_ALLOW_IPS=*` in production. Apply migrations only to the newly approved synthetic database as a separate release operation.
 2. **Host, HTTPS and headers:** Make one HTTP request and confirm Render returns a 301/308 to the same host over HTTPS without a loop. Confirm HTTPS `/health/ready` returns 200 and includes `Strict-Transport-Security: max-age=31536000; includeSubDomains`; `/health/live` returns 200. Confirm an unlisted Host is rejected. Test a CORS preflight from the exact frontend origin and one unlisted origin; only the configured origin may receive `Access-Control-Allow-Origin`.
@@ -152,27 +199,27 @@ Run this only after separate deployment approval, using an isolated synthetic st
 
 **Reject the Render-specific deployment profile and keep the Render deployment blocked** if production accepts wildcard proxy trust, XFF changes a rate-limit identity/outcome, an unlisted/missing Origin is accepted, a ticket replay succeeds, metrics is publicly available, host/HTTPS protections fail, or the controlled private path can forge an identity. A staging run can validate the conservative design's observed behavior but cannot prove true visitor-IP attribution or production rate-limit capacity. Do not mark G18 or G19 passed from this procedure alone.
 
-## 7. Deployment sequence after separate approval
+## 7. Remaining hosted acceptance sequence
 
-1. Approve the public GitHub repository, branch, Render/Neon/Upstash accounts, service names/regions, zero-cost limits, and the demonstration-account model. No provider account or resource is selected here.
-2. Review the worktree and scan full Git history plus selected screenshots/artifacts. Rotate any real credential ever committed. Publish the approved code only after this review.
-3. Create a **new dedicated** Neon database and Upstash Redis database in appropriate nearby regions. Keep synthetic demo data separate from local, manual-QA, performance, and historical databases.
-4. Validate Neon connection/TLS/asyncpg behavior and current connection limits; validate Upstash TLS, Lua `EVAL`, `SET NX EX`, `PING`, and persistent Pub/Sub with a disposable smoke test. Check quotas and alert thresholds.
-5. Set backend secret/config variables using exact provisioned URLs and hostnames. For staging use `PROXY_MODE=render_conservative`, `FORWARDED_ALLOW_IPS=127.0.0.1,::1`, and the documented no-proxy Uvicorn command. Do not set guessed proxy CIDRs.
-6. The configured Neon database is initialized at the current Alembic head. Before connecting an application, reconfirm the target project and `alembic current`; use the direct endpoint for migrations to any new target. Verify backups/export and recovery steps before exposing the API.
-7. Deploy the backend from `backend/`, one worker/instance, using the exact build/start commands above and `/health/ready`. Verify HTTPS redirect/TLS, HSTS, spoofed-header resistance, host/CORS/Origin checks, readiness and redacted logs. Measure shared-peer rate-limit contention before any public demonstration.
-8. Deploy the static frontend from `frontend/`; build with `npm ci`/`npm run build`, publish `dist`, add SPA rewrite `/* -> /index.html`, and inject public API/backend HTTPS plus WebSocket WSS URLs at build time.
-9. Seed only approved synthetic demo data and role-scoped accounts. Confirm no privileged credentials are exposed. Verify customer order-to-staff fulfillment, queue updates, reconnect/REST reconciliation, role denial, reset/recovery and mobile/desktop entry paths.
-10. Complete G18 workload/capacity review and target-specific G19 checks. Review provider quotas, cold starts, failure behavior, data export, and account spend controls. Publish a live URL only after a separate explicit go-live approval.
+1. The public GitHub repository and Render/Neon/Upstash resources already exist. Confirm owner access, current resource purpose, region, quotas, and configuration; do not provision replacements without a separate decision.
+2. Preserve the reviewed public repository and secret-scan results. Any future code change still requires review, relevant tests, and separate publication authorization.
+3. Confirm the existing Neon and Upstash resources are dedicated to this portfolio demo. Keep local, manual-QA, performance, and historical databases isolated.
+4. Direct/pooled Neon connectivity, TLS, migrations, and owner-reported Upstash connection/Pub/Sub startup are recorded above. Remaining command/quota, export/recovery, and workload checks require approved bounded synthetic tests.
+5. Review current Render variables in provider controls without copying secrets to source or logs. Retain `PROXY_MODE=render_conservative`, `FORWARDED_ALLOW_IPS=127.0.0.1,::1`, enabled rate limits, fail-closed single-use tickets, disabled metrics, and Uvicorn `--no-proxy-headers`. Do not set guessed proxy CIDRs.
+6. Neon schema initialization at Alembic head was previously verified. Before future data work, reconfirm endpoint, branch, database, role, TLS, and migration head. Use the guarded target check; demo seeding does not run migrations.
+7. The owner reports startup/readiness, Redis Pub/Sub subscription, and eight Customer frontend checks passed. Complete the bounded HTTPS/HSTS, spoofed-header, WebSocket Origin/ticket, role-scope, readiness, and redacted-log checks. Measure shared-peer rate-limit contention before broad recruiter access.
+8. The frontend and backend are already hosted at the URLs at the top of this document. Verify refresh/deep links, browser console/network behavior, and customer-to-staff workflows in the deployed build.
+9. Hosted demo data has not been initialized by this tooling work. After separate explicit authorization, run target preflight, read-only dry-run, and transactional seed. Verify order fulfillment, live queue updates, reconnect/REST reconciliation, role denials, and manual lifecycle recovery. Do not share privileged credentials.
+10. Complete G18 workload/capacity review and target-specific G19 checks. Review provider quotas, cold starts, failure behavior, data export, and spend controls. Do not label the service production-ready from the initial hosted smoke.
 
-No platform configuration file was added: service identifiers, frontend/API hostnames, and trusted proxy ranges are unknown, so a checked-in placeholder blueprint could build or provision incorrectly. Once those choices are approved and verified, create the smallest tested platform configuration.
+No platform configuration file is maintained; the current services are configured in provider dashboards. Render does not supply an authoritative inbound proxy CIDR allowlist for this design, so retain the conservative no-forwarded-identity mode rather than adding guessed ranges.
 
 ## 8. Deferred scope and preserved records
 
-- UI redesign and owner-reported application acceptance remain complete; this preparation makes no UI or business-logic changes.
+- UI redesign and owner-reported local application acceptance remain complete; this work makes no UI or business-logic changes.
 - Stage 12.2 remains deferred and unaccepted. No Prometheus/Grafana services were started. The original Stage 12.2 report and detailed local verification evidence are retained locally and excluded from public publication.
 - The historical Stage 11.5 order-fingerprint incident and affected records remain preserved. Do not copy the records or evidence database into the hosted demo.
-- No Stage 12.3, Milestone 13, cloud resource, payment plan, or deployment was started.
+- The initial Render/Neon/Upstash portfolio deployment exists. This tooling work did not contact or mutate it, change provider configuration, or initialize hosted demo data. No paid plan, Stage 12.3, or Milestone 13 was started. G18/G19 remain unverified for production.
 
 ## Provider references
 

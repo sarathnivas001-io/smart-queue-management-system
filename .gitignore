@@ -4,6 +4,9 @@
 !.env.example
 *.pem
 *.key
+*.sqms-cloud-demo-manifest.json
+*.sqms-cloud-demo-credentials.json
+.sqms-demo-*.tmp
 
 # Python & Virtual Environments
 __pycache__/

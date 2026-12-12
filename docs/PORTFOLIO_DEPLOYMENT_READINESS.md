@@ -1,7 +1,7 @@
 # SQMS Portfolio Deployment Readiness
 
-**Assessment date:** 2026-12-11
-**Status:** Repository preparation and provider compatibility review only. No cloud resources were created and no deployment was performed.
+**Assessment date:** 2026-12-11; Neon verification addendum: 2026-12-12
+**Status:** The Neon database connection and schema initialization are verified. The SQMS application has not been deployed; Render and Upstash have not been configured.
 **Intent:** Public portfolio demonstration with synthetic data, not a live institutional or commercial canteen.
 
 ## 1. Hosting assessment
@@ -10,11 +10,11 @@
 | --- | --- | --- |
 | Render Static Site | **Compatible.** Vite produces static output in `frontend/dist`; React Router uses browser history. | Configure build root `frontend`, `npm ci`, `npm run build`, publish `dist`, and add `/*` rewrite to `/index.html`. Set the three `VITE_*` values at build time; they are public. The live API hostname is not known yet. |
 | Render Web Service | **Compatible with configuration.** FastAPI/Uvicorn can bind `0.0.0.0` and the platform `PORT`; the application exposes HTTP health routes and WebSockets on the same app. | Run one worker/instance for the initial demonstration. Bind to `$PORT`, use `/health/ready` for dependency readiness, and configure proxy-header trust only for validated Render proxy addresses. Render terminates external TLS and forwards to the app. |
-| Neon PostgreSQL | **Protocol-compatible; deployment connection unverified.** SQMS uses PostgreSQL, SQLAlchemy async, and `asyncpg`. Neon speaks the PostgreSQL wire protocol. | Use a Neon URL suitable for the pinned `asyncpg` 0.32.0 driver, require TLS, validate connection and migration behavior with a disposable hosted database, and assess Neon pooled/direct connection behavior against SQMS's SQLAlchemy pool (5 base + up to 10 overflow). Do not assume an arbitrary libpq URL can be pasted unchanged into an asyncpg URL. |
+| Neon PostgreSQL | **Direct and pooled connectivity plus schema initialization verified.** SQMS uses PostgreSQL, SQLAlchemy async, and `asyncpg`; both Neon endpoints passed strict client-side TLS checks. | Use the pooled endpoint for runtime evaluation and the direct endpoint for Alembic. Connectivity, parameterized-query, and migration checks were smoke tests, not workload or production-capacity validation. |
 | Upstash Redis | **Promising protocol-level fit; runtime unverified.** SQMS uses Redis TCP for `PING`, Lua `EVAL` rate-limit checks, `SET ... NX EX` single-use tickets, and long-lived Pub/Sub `SUBSCRIBE`/`PUBLISH`. Upstash documents TLS Redis TCP and Pub/Sub commands. | Use the native TLS Redis URL (`rediss://`), not its REST endpoint: SQMS holds a persistent Pub/Sub subscription. Use the database's default logical DB (`/0`); verify URL/DB selection and all used commands in a disposable account. Track the monthly command cap. |
 | GitHub | **Repository setup not ready for publication.** The local Git worktree has extensive uncommitted changes and no remote is configured. | Owner must review the final tracked/untracked file set and approve a public repository and push. Do not rewrite history. A dedicated full-history secret scan remains required before publication. |
 
-This is a deployment compatibility review, not a provider guarantee or a deployment test. Public provider limits can change; reconfirm them in the dashboards immediately before service creation.
+This is not a full application deployment or a provider guarantee. Neon database connectivity, TLS, and schema results are recorded below. Public provider limits can change; reconfirm them in the dashboards immediately before service creation.
 
 ## 2. Source-level compatibility details
 
@@ -37,9 +37,20 @@ This is a deployment compatibility review, not a provider guarantee or a deploym
 
 ### PostgreSQL and TLS
 
-- `DATABASE_URL` must select `postgresql+asyncpg` and use the hosted database's TLS-required connection parameters supported by the pinned driver. Keep the password URL-encoded and store the URL only in the backend service's secret environment.
+- `DATABASE_URL` is normalized by `backend/app/core/database_config.py`. Generic `postgresql://` and explicit `postgresql+asyncpg://` URLs are supported; the application always uses asyncpg. For Neon hosts, the helper passes `ssl.create_default_context()` to asyncpg, requiring trusted certificates and hostname verification. Weak cloud TLS modes are rejected; a libpq `sslmode=require` input is replaced with strict verification and emits a credential-free warning.
+- asyncpg does not accept the URL `channel_binding` option. The helper removes it explicitly with a warning; do not treat `channel_binding=require` in a provider URL as evidence that channel binding is active. No dependency was added.
+- Keep Neon URLs only in private local or service environment configuration, with passwords URL-encoded. `backend/.env.neon.local` is ignored and is not auto-loaded by application settings. For local use, set a process-level `DATABASE_URL` override; never copy cloud credentials into `backend/.env` or commit them.
+- Use the Neon pooled URL as the runtime `DATABASE_URL` candidate and the direct URL for controlled migration commands. Set the direct URL only as a process-level `DATABASE_URL` override for Alembic. The Alembic environment shares the same URL/TLS normalization as the application and safely preserves percent-encoded credentials. Do not run migrations through the pooled endpoint.
 - Neon documents standard PostgreSQL wire protocol and managed pooling. For SQLAlchemy's asyncpg dialect, validate any pooling endpoint against prepared-statement behavior; SQLAlchemy documents special considerations for PgBouncer/transaction pooling. Do not change pool behavior or driver until an isolated smoke demonstrates a need.
 - Run `alembic upgrade head` in an explicitly controlled release step before serving requests. Confirm `alembic current` on the target; never run migration commands against local, retained QA, or historical evidence databases.
+
+#### Neon verification record — 2026-12-12
+
+- Direct and pooled URLs both connected to `neondb` on PostgreSQL 18.7. Their endpoint identifiers matched; the credential file remained ignored and untracked.
+- Both client connections negotiated TLS 1.3 with strict certificate and hostname verification. `pg_stat_ssl.ssl` reported `false` on both connections despite the client TLS handshake; that server-side view discrepancy was not independently explained and is retained as a limitation.
+- The direct database was empty before migration. Existing Alembic revisions were applied in order and current revision is `4e2d91b6a701`. The resulting public schema has 11 tables, 43 indexes, and 14 foreign keys; the 10 application tables contain no records.
+- Read-only smokes passed on direct and pooled endpoints, including transaction read-only state, connection close/reacquire, and repeated parameterized queries through the pooled endpoint. This does not establish sustained load behavior or production pool capacity.
+- **Runtime recommendation:** evaluate the pooled endpoint for the app's normal `DATABASE_URL`; keep direct Neon connectivity for migrations. Before production, validate the application's 5 + 10 SQLAlchemy pool against Neon limits and confirm the server-side TLS reporting discrepancy with provider diagnostics if needed.
 
 ### Redis and realtime
 
@@ -124,7 +135,7 @@ Also configure Uvicorn's forwarded-header allowlist (`FORWARDED_ALLOW_IPS`) from
 3. Create a **new dedicated** Neon database and Upstash Redis database in appropriate nearby regions. Keep synthetic demo data separate from local, manual-QA, performance, and historical databases.
 4. Validate Neon connection/TLS/asyncpg behavior and current connection limits; validate Upstash TLS, Lua `EVAL`, `SET NX EX`, `PING`, and persistent Pub/Sub with a disposable smoke test. Check quotas and alert thresholds.
 5. Set backend secret/config variables using exact provisioned URLs and hostnames. Verify production settings validation and determine safe Render proxy CIDRs and forwarded-header settings.
-6. Apply Alembic migrations once to the new Neon database using the approved deployment environment. Verify `alembic current`, schema, backups/export and recovery steps before exposing the API.
+6. The configured Neon database is initialized at the current Alembic head. Before connecting an application, reconfirm the target project and `alembic current`; use the direct endpoint for migrations to any new target. Verify backups/export and recovery steps before exposing the API.
 7. Deploy the backend from `backend/`, one worker/instance, binding `0.0.0.0:$PORT`; use `/health/ready`. Verify HTTPS redirect/TLS, headers, CORS, allowed hosts, health and redacted logs.
 8. Deploy the static frontend from `frontend/`; build with `npm ci`/`npm run build`, publish `dist`, add SPA rewrite `/* -> /index.html`, and inject public API/backend HTTPS plus WebSocket WSS URLs at build time.
 9. Seed only approved synthetic demo data and role-scoped accounts. Confirm no privileged credentials are exposed. Verify customer order-to-staff fulfillment, queue updates, reconnect/REST reconciliation, role denial, reset/recovery and mobile/desktop entry paths.

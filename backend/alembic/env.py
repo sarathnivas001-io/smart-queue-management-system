@@ -9,6 +9,7 @@ from alembic import context
 
 # 1. Safely load application settings from app.core.config (never hardcode credentials)
 from app.core.config import settings
+from app.core.database_config import build_async_database_config
 
 # 2. Import Base and ensure all domain models are loaded so Base.metadata contains all tables
 from app.models.base import Base
@@ -21,8 +22,14 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Set database connection URL dynamically from settings
-config.set_main_option("sqlalchemy.url", str(settings.DATABASE_URL))
+# Share the application's asyncpg URL and TLS normalization. ConfigParser uses
+# percent interpolation, so escape URL-encoded credentials while storing the
+# value; Alembic reads it back with the original percent escapes.
+database_config = build_async_database_config(settings.DATABASE_URL)
+config.set_main_option(
+    "sqlalchemy.url",
+    database_config.url.render_as_string(hide_password=False).replace("%", "%%"),
+)
 
 # Target metadata for autogenerate support
 target_metadata = Base.metadata
@@ -66,6 +73,7 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=database_config.connect_args,
     )
 
     async with connectable.connect() as connection:

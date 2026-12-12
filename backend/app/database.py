@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from app.core.config import settings
+from app.core.database_config import build_async_database_config
 from app.models.base import Base
 from app.observability.database import instrument_engine
 from app.observability.metrics import DB_POOL_TIMEOUTS, set_metrics_collection_enabled
@@ -16,9 +17,11 @@ MAX_OVERFLOW = 10
 set_metrics_collection_enabled(settings.METRICS_COLLECTION_ENABLED)
 
 # Configure async engine with connection pooling suitable for development
+database_config = build_async_database_config(settings.DATABASE_URL)
 engine = create_async_engine(
-    settings.DATABASE_URL,
+    database_config.url,
     echo=settings.DEBUG,
+    connect_args=database_config.connect_args,
     pool_size=POOL_SIZE,  # Maintain 5 active connections in the pool
     max_overflow=MAX_OVERFLOW,  # Allow up to 10 additional burst connections
     pool_timeout=30,      # Seconds to wait before timing out on pool checkout

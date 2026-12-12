@@ -82,6 +82,10 @@ INFRASTRUCTURE_OPTIONAL_SUITES = [
     ("backend/test_stage8_multi_worker_processes.py", "python"),
 ]
 
+DATABASE_CONFIGURATION_SUITES = [
+    ("backend/test_database_config.py", "python"),
+]
+
 
 def count_checks(output: str):
     # Counts [PASS] and [FAIL] indicators in the test output
@@ -137,6 +141,7 @@ def main():
         test_groups = [("Original 22 Regression Suites", ORIGINAL_22_SUITES)]
     else:
         test_groups = [
+            ("Database Configuration Unit Suites", DATABASE_CONFIGURATION_SUITES),
             ("Original 22 Regression Suites", ORIGINAL_22_SUITES),
             ("Stage 9.9 & 9.10 Prior Suites", STAGE9_PRIOR_SUITES),
             ("Stage 9.10.7 Integration & Security Suites", STAGE9_10_7_SUITES),

@@ -2,4 +2,3 @@
 
 # Isolated regression-only dependencies. Runtime dependencies remain in requirements.txt.
 fakeredis==2.41.0
-websockets==13.1

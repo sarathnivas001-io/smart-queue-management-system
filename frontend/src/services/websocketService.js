@@ -33,6 +33,7 @@ export const WS_STATUS = {
  * @param {string} options.token - Bearer access token for ticket issuance
  * @param {Function} options.onMessage - Callback for parsed business events (msg) => void
  * @param {Function} [options.onStatusChange] - Callback for connection status (status) => void
+ * @param {Function} [options.onConnected] - Called after the authenticated connected acknowledgement
  * @param {Function} [options.onError] - Optional error handler (err) => void
  * @param {number} [options.maxReconnectAttempts=5]
  * @returns {{ close: () => void, send: (payload: any) => void }}
@@ -41,6 +42,7 @@ export function createWebSocketConnection({
   token,
   onMessage,
   onStatusChange,
+  onConnected,
   onError,
   maxReconnectAttempts = 6,
 }) {
@@ -49,6 +51,7 @@ export function createWebSocketConnection({
   let pingIntervalId = null;
   let reconnectTimeoutId = null;
   let reconnectAttempts = 0;
+  let hasAuthenticatedConnection = false;
 
   const setStatus = (newStatus) => {
     if (typeof onStatusChange === 'function') {
@@ -107,6 +110,7 @@ export function createWebSocketConnection({
     if (isManuallyClosed) return;
 
     setStatus(reconnectAttempts > 0 ? WS_STATUS.RECONNECTING : WS_STATUS.CONNECTING);
+    let failureMessage = 'Unable to obtain a fresh WebSocket ticket.';
 
     try {
       // 1. Obtain fresh single-use ticket using REST API
@@ -115,31 +119,49 @@ export function createWebSocketConnection({
         throw new Error('Failed to acquire valid WebSocket ticket.');
       }
 
+      if (isManuallyClosed) return;
+
       const ticket = ticketRes.ticket;
 
       // 2. Build WebSocket URL
       const wsUrl = `${config.wsBaseUrl}?ticket=${encodeURIComponent(ticket)}`;
 
       // 3. Instantiate native WebSocket
-      ws = new WebSocket(wsUrl);
+      failureMessage = 'Unable to establish the WebSocket connection.';
+      const socket = new WebSocket(wsUrl);
+      ws = socket;
 
-      ws.onopen = () => {
+      socket.onopen = () => {
         if (isManuallyClosed) {
-          ws.close();
+          socket.close();
           return;
         }
-        reconnectAttempts = 0;
-        setStatus(WS_STATUS.CONNECTED);
-        startHeartbeat(ws);
       };
 
-      ws.onmessage = (event) => {
+      let acknowledged = false;
+      socket.onmessage = (event) => {
         try {
           const parsed = JSON.parse(event.data);
           if (!parsed || typeof parsed !== 'object') return;
 
           // Internal control messages
           if (parsed.type === 'connected') {
+            if (acknowledged || isManuallyClosed || ws !== socket) return;
+            acknowledged = true;
+            const reconnected = hasAuthenticatedConnection || reconnectAttempts > 0;
+            hasAuthenticatedConnection = true;
+            reconnectAttempts = 0;
+            setStatus(WS_STATUS.CONNECTED);
+            startHeartbeat(socket);
+            if (typeof onConnected === 'function') {
+              try {
+                onConnected({ reconnected });
+              } catch {
+                if (typeof onError === 'function') {
+                  onError(new Error('WebSocket reconnect reconciliation could not start.'));
+                }
+              }
+            }
             return;
           }
           if (parsed.type === 'pong') {
@@ -158,30 +180,35 @@ export function createWebSocketConnection({
         }
       };
 
-      ws.onerror = (err) => {
+      socket.onerror = (err) => {
         if (typeof onError === 'function') {
-          onError(err);
+          // Browser error objects may include the connection URL. Never forward
+          // transport diagnostics that could contain the single-use ticket.
+          onError(new Error('WebSocket transport error.'));
         }
       };
 
-      ws.onclose = (event) => {
-        cleanupTimers();
+      socket.onclose = (event) => {
+        if (ws === socket) {
+          cleanupTimers();
+          ws = null;
+        }
 
         // 1008 indicates policy violation (e.g. invalid/expired/already consumed ticket or inactive user)
         if (event.code === 1008) {
-          console.warn('[WS Policy Violation] Rejected with code 1008:', event.reason);
+          console.warn('[WS Policy Violation] Connection rejected with close code 1008.');
         }
 
-        if (!isManuallyClosed) {
+        if (!isManuallyClosed && !ws) {
           scheduleReconnect();
         } else {
           setStatus(WS_STATUS.DISCONNECTED);
         }
       };
-    } catch (err) {
+    } catch {
       if (!isManuallyClosed) {
         if (typeof onError === 'function') {
-          onError(err);
+          onError(new Error(failureMessage));
         }
         scheduleReconnect();
       } else {

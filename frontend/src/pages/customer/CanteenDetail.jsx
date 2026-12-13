@@ -11,11 +11,13 @@
  * - Handles loading, empty, 404 (not found/inactive), and network error states.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { canteenService } from '../../services/canteenService.js';
+import { asyncPoolSettled } from '../../services/paginationUtils.js';
 import counterDisplayName from '../../utils/counterDisplayName.js';
+import { useOrderUpdates } from '../../hooks/useOrderUpdates.js';
 
 export default function CanteenDetail() {
   const { canteenId } = useParams();
@@ -26,11 +28,16 @@ export default function CanteenDetail() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [isNotFound, setIsNotFound] = useState(false);
+  const discoveryRequestIdRef = useRef(0);
+  const reconnectControllerRef = useRef(null);
 
-  const fetchDiscoveryData = useCallback(async (signal) => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    setIsNotFound(false);
+  const fetchDiscoveryData = useCallback(async (signal, { silent = false } = {}) => {
+    const requestId = ++discoveryRequestIdRef.current;
+    if (!silent) {
+      setIsLoading(true);
+      setErrorMessage(null);
+      setIsNotFound(false);
+    }
 
     try {
       const data = await canteenService.getCanteenDiscoveryData(canteenId, {
@@ -38,29 +45,106 @@ export default function CanteenDetail() {
         signal,
       });
 
+      if (signal?.aborted || requestId !== discoveryRequestIdRef.current) return;
       setCanteen(data.canteen);
       setCounters(data.counters || []);
     } catch (err) {
-      if (err.name === 'AbortError') return;
-      if (err.status === 404) {
-        setIsNotFound(true);
-        setErrorMessage('This canteen is unavailable.');
-      } else {
-        setErrorMessage(err.message || 'Failed to load canteen and counter details.');
+      if (err.name === 'AbortError' || requestId !== discoveryRequestIdRef.current) return;
+      if (!silent) {
+        if (err.status === 404) {
+          setIsNotFound(true);
+          setErrorMessage('This canteen is unavailable.');
+        } else {
+          setErrorMessage(err.message || 'Failed to load canteen and counter details.');
+        }
       }
     } finally {
-      setIsLoading(false);
+      if (!silent && requestId === discoveryRequestIdRef.current) setIsLoading(false);
     }
   }, [canteenId, token]);
 
   useEffect(() => {
     const abortController = new AbortController();
+    reconnectControllerRef.current = abortController;
     fetchDiscoveryData(abortController.signal);
 
     return () => {
       abortController.abort();
+      if (reconnectControllerRef.current === abortController) {
+        reconnectControllerRef.current = null;
+      }
+      discoveryRequestIdRef.current++;
     };
   }, [fetchDiscoveryData]);
+
+  useEffect(() => () => {
+    reconnectControllerRef.current?.abort();
+    discoveryRequestIdRef.current++;
+  }, []);
+
+  const reconcileAfterReconnect = useCallback(async () => {
+    reconnectControllerRef.current?.abort();
+    const controller = new AbortController();
+    reconnectControllerRef.current = controller;
+
+    const requestId = ++discoveryRequestIdRef.current;
+    const targets = counters;
+    const results = await asyncPoolSettled(5, targets, async (counter) => {
+      const [session, queue] = await Promise.all([
+        canteenService.getActiveSession(canteenId, counter.id, { token, signal: controller.signal }),
+        canteenService.getQueueStatus(canteenId, counter.id, { token, signal: controller.signal }),
+      ]);
+      return { counterId: counter.id, session, queue };
+    });
+
+    if (controller.signal.aborted || requestId !== discoveryRequestIdRef.current) return;
+    const updatesByCounter = new Map(
+      results
+        .filter((result) => result.status === 'fulfilled')
+        .map((result) => [String(result.value.counterId), result.value]),
+    );
+    setCounters((previous) => previous.map((counter) => {
+      const update = updatesByCounter.get(String(counter.id));
+      if (!update) return counter;
+      return {
+        ...counter,
+        activeSession: update.session,
+        queueStatus: update.queue,
+        isAcceptingOrders: Boolean(counter.is_active && update.session?.status === 'ACTIVE'),
+      };
+    }));
+  }, [canteenId, counters, token]);
+
+  const handleWebSocketEvent = useCallback((event) => {
+    if (event?.type !== 'queue.updated' || !event.data) return;
+    const { counter_id, session_id } = event.data;
+    if (!counter_id) return;
+
+    setCounters((previous) => previous.map((counter) => {
+      if (String(counter.id) !== String(counter_id)) return counter;
+      if (session_id && counter.activeSession?.id && String(counter.activeSession.id) !== String(session_id)) {
+        return counter;
+      }
+
+      return {
+        ...counter,
+        queueStatus: {
+          ...counter.queueStatus,
+          session_id,
+          counter_id,
+          current_serving_token: event.data.current_serving_token,
+          waiting_count: event.data.waiting_count,
+        },
+      };
+    }));
+  }, []);
+
+  useOrderUpdates({
+    token,
+    onEvent: handleWebSocketEvent,
+    onReconnect: reconcileAfterReconnect,
+    enabled: Boolean(token),
+  });
 
   const formatHours = (opening, closing) => {
     if (!opening && !closing) return 'Daily Operations';

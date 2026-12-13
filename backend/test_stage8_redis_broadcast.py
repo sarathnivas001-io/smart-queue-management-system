@@ -36,7 +36,9 @@ from datetime import datetime, timezone
 from decimal import Decimal
 import json
 import logging
+import os
 import socket
+import uuid
 from urllib.parse import urlencode, urlsplit
 
 import fakeredis.aioredis
@@ -62,6 +64,7 @@ import app.models
 from test_support.safety import next_test_client_ip
 
 logger = logging.getLogger(__name__)
+TEST_REDIS_CHANNEL = os.environ.get("SQMS_TEST_REDIS_CHANNEL") or f"sqms:test:stage8-redis-broadcast:{uuid.uuid4().hex}"
 
 
 # ==============================================================================
@@ -255,15 +258,21 @@ class ASGIWebSocketClient:
 
 
 def is_live_redis_available(redis_url: str) -> bool:
-    """Check only the explicitly configured isolated loopback Redis endpoint."""
+    """Check an isolated loopback Redis DB; permit service port only for verified DB14."""
     try:
         parsed = urlsplit(redis_url)
         host = parsed.hostname
         port = parsed.port
+        database = parsed.path.strip("/")
         if (
             parsed.scheme not in {"redis", "rediss"}
             or host not in {"127.0.0.1", "localhost", "::1"}
-            or port in (None, 6379)
+            or parsed.username
+            or parsed.password
+            or port is None
+            or not database.isdigit()
+            or int(database) == 0
+            or (port == 6379 and int(database) != 14)
         ):
             return False
         with socket.create_connection((host, port), timeout=0.5):
@@ -337,7 +346,7 @@ async def run_stage8_redis_broadcast_tests():
 
     # Initialize the app's default redis_manager with our test client
     app_redis_client = create_test_redis_client()
-    await redis_manager.init(client=app_redis_client, channel="sqms_test:events", start_listener=True)
+    await redis_manager.init(client=app_redis_client, channel=TEST_REDIS_CHANNEL, start_listener=True)
 
     try:
         # ======================================================================
@@ -346,7 +355,7 @@ async def run_stage8_redis_broadcast_tests():
         # ======================================================================
         mgr_isolated = RedisManager()
         c_isolated = create_test_redis_client()
-        init_ok = await mgr_isolated.init(client=c_isolated, channel="sqms_test:isolated", start_listener=True)
+        init_ok = await mgr_isolated.init(client=c_isolated, channel=f"{TEST_REDIS_CHANNEL}:isolated", start_listener=True)
         assert init_ok is True
         assert mgr_isolated.is_connected is True
         print("[PASS] Test 1: Redis client initializes correctly and verifies connectivity.")
@@ -363,7 +372,8 @@ async def run_stage8_redis_broadcast_tests():
         received_events = []
         listener_client = create_test_redis_client()
         pubsub_direct = listener_client.pubsub()
-        await pubsub_direct.subscribe("sqms_test:direct")
+        direct_channel = f"{TEST_REDIS_CHANNEL}:direct"
+        await pubsub_direct.subscribe(direct_channel)
 
         async def sub_reader():
             while True:
@@ -377,7 +387,7 @@ async def run_stage8_redis_broadcast_tests():
 
         mgr_pub = RedisManager()
         pub_client = create_test_redis_client()
-        await mgr_pub.init(client=pub_client, channel="sqms_test:direct", start_listener=False)
+        await mgr_pub.init(client=pub_client, channel=direct_channel, start_listener=False)
 
         evt_id = await mgr_pub.publish_event(
             event_type="test.event",
@@ -421,8 +431,9 @@ async def run_stage8_redis_broadcast_tests():
             async def stop(self):
                 await self.redis_mgr.close()
 
-        w1 = TestWorker("Worker1", "sqms_test:multi_worker")
-        w2 = TestWorker("Worker2", "sqms_test:multi_worker")
+        multi_worker_channel = f"{TEST_REDIS_CHANNEL}:multi-worker"
+        w1 = TestWorker("Worker1", multi_worker_channel)
+        w2 = TestWorker("Worker2", multi_worker_channel)
         await w1.start()
         await w2.start()
 

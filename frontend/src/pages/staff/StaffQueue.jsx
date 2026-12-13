@@ -55,6 +55,10 @@ export default function StaffQueue() {
   // In-flight request tracking for counter switching race-condition prevention
   const ordersReqIdRef = useRef(0);
 
+  useEffect(() => () => {
+    ordersReqIdRef.current++;
+  }, []);
+
   // Immediately clear previous counter's orders when counter changes
   useEffect(() => {
     ordersReqIdRef.current++;

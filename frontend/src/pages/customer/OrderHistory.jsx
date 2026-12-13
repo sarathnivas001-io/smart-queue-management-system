@@ -13,7 +13,7 @@
  * - Clear navigation to individual order tracking view (/customer/orders/:orderId).
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { orderService } from '../../services/orderService.js';
@@ -42,12 +42,17 @@ export default function OrderHistory() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
+  const ordersRequestIdRef = useRef(0);
+  const reconnectControllerRef = useRef(null);
 
   // Fetch orders from backend
   const fetchOrders = useCallback(
-    async (signal) => {
-      setIsLoading(true);
-      setErrorMessage(null);
+    async (signal, { silent = false } = {}) => {
+      const requestId = ++ordersRequestIdRef.current;
+      if (!silent) {
+        setIsLoading(true);
+        setErrorMessage(null);
+      }
 
       try {
         // If a specific backend status is selected (except ACTIVE or ALL), query with status
@@ -62,16 +67,19 @@ export default function OrderHistory() {
           signal,
         });
 
+        if (signal?.aborted || requestId !== ordersRequestIdRef.current) return;
         setOrders(res.items || []);
         setTotal(res.total || 0);
         setPages(res.pages || Math.ceil((res.total || 0) / size) || 1);
       } catch (err) {
-        if (err.name === 'AbortError') return;
-        setErrorMessage(
-          err.message || 'Unable to load your order history. Please check your connection.'
-        );
+        if (err.name === 'AbortError' || requestId !== ordersRequestIdRef.current) return;
+        if (!silent) {
+          setErrorMessage(
+            err.message || 'Unable to load your order history. Please check your connection.'
+          );
+        }
       } finally {
-        setIsLoading(false);
+        if (!silent && requestId === ordersRequestIdRef.current) setIsLoading(false);
       }
     },
     [token, page, size, selectedFilter]
@@ -79,11 +87,28 @@ export default function OrderHistory() {
 
   useEffect(() => {
     const abortController = new AbortController();
+    reconnectControllerRef.current = abortController;
     fetchOrders(abortController.signal);
 
     return () => {
       abortController.abort();
+      if (reconnectControllerRef.current === abortController) {
+        reconnectControllerRef.current = null;
+      }
+      ordersRequestIdRef.current++;
     };
+  }, [fetchOrders]);
+
+  useEffect(() => () => {
+    reconnectControllerRef.current?.abort();
+    ordersRequestIdRef.current++;
+  }, []);
+
+  const reconcileAfterReconnect = useCallback(() => {
+    reconnectControllerRef.current?.abort();
+    const controller = new AbortController();
+    reconnectControllerRef.current = controller;
+    return fetchOrders(controller.signal, { silent: true });
   }, [fetchOrders]);
 
   // Handle incoming WebSocket events in real time
@@ -104,6 +129,7 @@ export default function OrderHistory() {
   const { connectionStatus } = useOrderUpdates({
     token,
     onEvent: handleWebSocketEvent,
+    onReconnect: reconcileAfterReconnect,
     enabled: Boolean(token),
   });
 

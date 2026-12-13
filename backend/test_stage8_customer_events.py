@@ -40,7 +40,7 @@ from app.core.websocket import connection_manager
 from app.database import get_db
 import app.database as app_database
 from app.main import app as fastapi_app
-from test_support.safety import run_with_app_lifespan
+from test_support.safety import next_test_client_ip, run_with_app_lifespan
 from app.models.base import Base
 from app.models.canteen import Canteen, Counter
 from app.models.enums import OrderStatus, SessionStatus, StaffRole, UserRole
@@ -164,7 +164,7 @@ class ASGIWebSocketClient:
             "raw_path": self.path.encode("utf-8"),
             "query_string": self.query_string,
             "headers": [(b"host", b"localhost")],
-            "client": ("127.0.0.1", 12345),
+            "client": (next_test_client_ip(), 12345),
             "server": ("testserver", 80),
         }
 

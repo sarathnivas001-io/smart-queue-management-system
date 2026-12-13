@@ -16,7 +16,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { websocketService, WS_STATUS } from '../services/websocketService.js';
 
-export function useOrderUpdates({ token, onEvent, enabled = true }) {
+export function useOrderUpdates({ token, onEvent, onReconnect, enabled = true }) {
   const [connectionStatus, setConnectionStatus] = useState(WS_STATUS.DISCONNECTED);
   const [lastEvent, setLastEvent] = useState(null);
 
@@ -25,6 +25,13 @@ export function useOrderUpdates({ token, onEvent, enabled = true }) {
   useEffect(() => {
     onEventRef.current = onEvent;
   }, [onEvent]);
+
+  const onReconnectRef = useRef(onReconnect);
+  useEffect(() => {
+    onReconnectRef.current = onReconnect;
+  }, [onReconnect]);
+
+  const reconnectRefreshRef = useRef({ inFlight: false, pending: false });
 
   // Track processed event signatures to prevent duplicate handling
   const seenEventKeysRef = useRef(new Set());
@@ -55,6 +62,33 @@ export function useOrderUpdates({ token, onEvent, enabled = true }) {
     }
   }, []);
 
+  const handleAuthenticatedReconnect = useCallback(async (isSubscribed) => {
+    if (!isSubscribed) return;
+
+    const refreshState = reconnectRefreshRef.current;
+    if (refreshState.inFlight) {
+      refreshState.pending = true;
+      return;
+    }
+
+    refreshState.inFlight = true;
+    try {
+      do {
+        refreshState.pending = false;
+        if (!isSubscribed) break;
+        const refresh = onReconnectRef.current;
+        if (typeof refresh === 'function') await refresh();
+      } while (refreshState.pending && isSubscribed);
+    } catch (err) {
+      if (isSubscribed && err?.name !== 'AbortError') {
+        console.warn('[useOrderUpdates] Reconnect reconciliation failed:', err?.message || err);
+      }
+    } finally {
+      refreshState.inFlight = false;
+      refreshState.pending = false;
+    }
+  }, []);
+
   useEffect(() => {
     if (!enabled || !token) {
       setConnectionStatus(WS_STATUS.DISCONNECTED);
@@ -68,6 +102,11 @@ export function useOrderUpdates({ token, onEvent, enabled = true }) {
       onMessage: (msg) => {
         if (isSubscribed) {
           handleMessage(msg);
+        }
+      },
+      onConnected: ({ reconnected } = {}) => {
+        if (isSubscribed && reconnected) {
+          handleAuthenticatedReconnect(isSubscribed);
         }
       },
       onStatusChange: (status) => {
@@ -84,7 +123,7 @@ export function useOrderUpdates({ token, onEvent, enabled = true }) {
       isSubscribed = false;
       connection.close();
     };
-  }, [enabled, token, handleMessage]);
+  }, [enabled, token, handleMessage, handleAuthenticatedReconnect]);
 
   return {
     connectionStatus,

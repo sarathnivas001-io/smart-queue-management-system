@@ -29,13 +29,21 @@ Uses an isolated PostgreSQL schema (sqms_test_stage8_websocket) to protect datab
 """
 
 import asyncio
+import copy
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import http.client
+import io
 import json
 import logging
+import socket
+import logging.config
 from urllib.parse import urlencode
 import uuid
 
+import uvicorn
+import websockets
+from uvicorn.config import LOGGING_CONFIG as UVICORN_LOGGING_CONFIG
 from jose import jwt
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -50,6 +58,7 @@ from app.core.security import (
 from app.core.websocket import ConnectionManager, connection_manager
 from app.database import get_db
 from app.main import app as fastapi_app
+from app.observability.logging import configure_logging, CorrelationAndRedactionFilter, StructuredJSONFormatter
 from test_support.safety import next_test_client_ip, run_with_app_lifespan
 from app.models.base import Base
 from app.models.enums import UserRole
@@ -238,10 +247,225 @@ class ASGIWebSocketClient:
 # ==============================================================================
 
 
+def verify_missing_optional_websocket_dependencies() -> None:
+    """Prove Uvicorn auto mode has no protocol without its optional libraries."""
+    import builtins
+    from unittest.mock import patch
+
+    original_import = builtins.__import__
+
+    def import_without_websocket_libraries(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "websockets" or name.startswith("websockets.") or name == "wsproto" or name.startswith("wsproto."):
+            raise ImportError("optional WebSocket package blocked by isolated regression")
+        return original_import(name, globals, locals, fromlist, level)
+
+    with patch("builtins.__import__", side_effect=import_without_websocket_libraries):
+        auto_config = uvicorn.Config(fastapi_app, ws="auto", log_config=None)
+        auto_config.load()
+        from uvicorn.protocols.websockets import auto as auto_protocol
+
+        assert auto_config.ws_protocol_class is None
+        assert auto_protocol.AutoWebSocketsProtocol is None
+        print("[PASS] Missing websockets and wsproto leave Uvicorn auto mode without a WebSocket implementation.")
+
+        explicit_config = uvicorn.Config(fastapi_app, ws="websockets-sansio", log_config=None)
+        try:
+            explicit_config.load()
+        except ImportError:
+            print("[PASS] Explicit websockets-sansio selection fails startup predictably when its dependency is missing.")
+        else:
+            raise AssertionError("Explicit websockets-sansio selection unexpectedly loaded without websockets.")
+
+
+async def verify_real_uvicorn_websocket_runtime(alice_id: int, alice_headers: dict[str, str]) -> None:
+    """Exercise the actual SQMS ASGI routes through a real Uvicorn server."""
+    from app.core.security import create_websocket_ticket
+
+    print("--- Real Uvicorn WebSocket server and credential-safe logging ---")
+    log_stream = io.StringIO()
+    logging_config = copy.deepcopy(UVICORN_LOGGING_CONFIG)
+    for handler_name, handler_config in logging_config["handlers"].items():
+        if handler_config.get("class") == "logging.StreamHandler":
+            handler_config["stream"] = log_stream
+
+    previous_settings = {
+        "environment": settings.ENVIRONMENT,
+        "origins": settings.CORS_ALLOWED_ORIGINS,
+        "single_use": settings.REDIS_SINGLE_USE_TICKETS,
+        "fail_closed": settings.REDIS_TICKET_FAIL_CLOSED,
+    }
+    allowed_origin = "https://sqms-test-frontend.example"
+    settings.ENVIRONMENT = "production"
+    settings.CORS_ALLOWED_ORIGINS = [allowed_origin]
+    settings.REDIS_SINGLE_USE_TICKETS = True
+    settings.REDIS_TICKET_FAIL_CLOSED = True
+
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(128)
+    listener.setblocking(False)
+    port = listener.getsockname()[1]
+
+    config = uvicorn.Config(
+        fastapi_app,
+        host="127.0.0.1",
+        port=port,
+        ws="websockets-sansio",
+        proxy_headers=False,
+        access_log=True,
+        lifespan="off",
+        log_config=logging_config,
+        log_level="info",
+    )
+    config.load()
+    assert config.ws_protocol_class.__name__ == "WebSocketsSansIOProtocol"
+    configure_logging()
+
+    app_log_stream = io.StringIO()
+    app_probe_logger = logging.getLogger("app.websocket.redaction_probe")
+    app_probe_handler = logging.StreamHandler(app_log_stream)
+    app_probe_handler.setFormatter(StructuredJSONFormatter())
+    app_probe_handler.addFilter(CorrelationAndRedactionFilter())
+    app_probe_logger.addHandler(app_probe_handler)
+    app_probe_logger.propagate = False
+    app_probe_logger.setLevel(logging.INFO)
+
+    server = uvicorn.Server(config)
+    server_task = asyncio.create_task(server.serve(sockets=[listener]))
+
+    def request(method: str, path: str, body: bytes | None = None, headers: dict[str, str] | None = None):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request(method, path, body=body, headers=headers or {})
+            response = connection.getresponse()
+            return response.status, response.read().decode("utf-8", errors="replace")
+        finally:
+            connection.close()
+
+    async def connect_and_read(ticket: str, **options):
+        uri = f"ws://127.0.0.1:{port}/ws?ticket={ticket}"
+        try:
+            async with websockets.connect(uri, open_timeout=5, close_timeout=1, **options) as ws:
+                message = await asyncio.wait_for(ws.recv(), timeout=3)
+                return 101, json.loads(message)
+        except Exception as exc:
+            response = getattr(exc, "response", None)
+            code = getattr(response, "status_code", None) or getattr(exc, "status_code", None)
+            return code, None
+
+    def connect_with_duplicate_origins(ticket: str) -> int | None:
+        """Send duplicate Origin fields as raw HTTP headers, without client normalization."""
+        request_bytes = (
+            f"GET /ws?ticket={ticket} HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            f"Origin: {allowed_origin}\r\n"
+            f"Origin: {allowed_origin}\r\n\r\n"
+        ).encode("ascii")
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+            connection.sendall(request_bytes)
+            response = bytearray()
+            while b"\r\n\r\n" not in response:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+                response.extend(chunk)
+        status_line = bytes(response).split(b"\r\n", 1)[0].split()
+        return int(status_line[1]) if len(status_line) >= 2 and status_line[1].isdigit() else None
+
+    raw_ticket_values: list[str] = []
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            if server_task.done():
+                await server_task
+            await asyncio.sleep(0.05)
+        assert server.started, "Real Uvicorn server did not become ready on the isolated loopback socket."
+
+        status, response_body = await asyncio.to_thread(
+            request,
+            "POST",
+            "/api/v1/ws/ticket",
+            b"{}",
+            {**alice_headers, "Content-Type": "application/json"},
+        )
+        assert status == 200, "Real Uvicorn ticket endpoint did not issue a ticket for the test customer."
+        ticket = json.loads(response_body)["ticket"]
+        raw_ticket_values.append(ticket)
+
+        missing_origin_status, _ = await connect_and_read(ticket)
+        assert missing_origin_status == 403, "Missing Origin was not rejected before acceptance."
+
+        duplicate_origin_status = await asyncio.to_thread(connect_with_duplicate_origins, ticket)
+        assert duplicate_origin_status in {400, 403}, f"Duplicate Origin headers were not rejected before upgrade (status={duplicate_origin_status})."
+
+        unlisted_origin_status, _ = await connect_and_read(ticket, origin="https://unlisted.example")
+        assert unlisted_origin_status == 403, "Unlisted Origin was not rejected."
+
+        accepted_status, acknowledgement = await connect_and_read(ticket, origin=allowed_origin)
+        assert accepted_status == 101, "Valid Origin and authenticated ticket did not complete HTTP 101 upgrade."
+        assert acknowledgement == {"type": "connected", "user_id": alice_id}, "Authenticated connected acknowledgement was not received."
+        print("[PASS] Real Uvicorn with explicit SansIO protocol completes HTTP 101 and sends the authenticated connected acknowledgement.")
+        print("[PASS] Real handshake rejects missing, duplicate, and unlisted Origin values while accepting the exact configured Origin.")
+
+        replay_status, _ = await connect_and_read(ticket, origin=allowed_origin)
+        assert replay_status == 403, "A consumed single-use WebSocket ticket was accepted a second time."
+
+        expired_ticket = create_websocket_ticket(alice_id, expires_seconds=-10)
+        raw_ticket_values.append(expired_ticket)
+        expired_status, _ = await connect_and_read(expired_ticket, origin=allowed_origin)
+        assert expired_status == 403, "An expired WebSocket ticket was accepted."
+        print("[PASS] Real server enforces single-use ticket replay rejection and expired-ticket rejection.")
+
+        http_secret = "HTTP-SYNTHETIC-TICKET-DO-NOT-LOG"
+        exception_secret = "EXCEPTION-SYNTHETIC-TICKET-DO-NOT-LOG"
+        for secret in (http_secret, exception_secret):
+            raw_ticket_values.append(secret)
+        http_status, _ = await asyncio.to_thread(request, "GET", f"/ws?ticket={http_secret}")
+        assert http_status == 404, "Plain HTTP probe to the WebSocket path did not return the expected non-upgrade response."
+
+        try:
+            raise RuntimeError(f"synthetic exception path /ws?ticket={exception_secret}")
+        except RuntimeError:
+            logging.getLogger("uvicorn.error").exception("Synthetic WebSocket diagnostic failure")
+
+        app_probe_logger.warning(
+            "Rejected synthetic WebSocket path /ws?ticket=%s",
+            "APP-SYNTHETIC-TICKET-DO-NOT-LOG",
+            extra={"outcome": "rejected"},
+        )
+        raw_ticket_values.append("APP-SYNTHETIC-TICKET-DO-NOT-LOG")
+
+        combined_logs = log_stream.getvalue() + app_log_stream.getvalue()
+        assert all(secret not in combined_logs for secret in raw_ticket_values), "A synthetic WebSocket credential appeared in a captured logger output."
+        assert "/ws?ticket=[REDACTED]" in combined_logs, "Sanitized path and useful handshake outcome were not retained in logs."
+        assert "[accepted]" in combined_logs and "403" in combined_logs and "404" in combined_logs, "Useful Uvicorn handshake/access outcomes were lost during redaction."
+        assert '"outcome":"rejected"' in app_log_stream.getvalue(), "Structured application logging did not retain its outcome field."
+        print("[PASS] Real Uvicorn accepted/rejected handshakes, HTTP access logs, exception logs, and structured application logs redact synthetic tickets while retaining outcomes.")
+    finally:
+        app_probe_logger.removeHandler(app_probe_handler)
+        app_probe_handler.close()
+        server.should_exit = True
+        try:
+            await asyncio.wait_for(server_task, timeout=10)
+        finally:
+            listener.close()
+            settings.ENVIRONMENT = previous_settings["environment"]
+            settings.CORS_ALLOWED_ORIGINS = previous_settings["origins"]
+            settings.REDIS_SINGLE_USE_TICKETS = previous_settings["single_use"]
+            settings.REDIS_TICKET_FAIL_CLOSED = previous_settings["fail_closed"]
+
+
 async def run_stage8_websocket_tests():
     print("=" * 70)
     print("STAGE 8.1: WEBSOCKET FOUNDATION & AUTHENTICATION TEST SUITE")
     print("=" * 70)
+    verify_missing_optional_websocket_dependencies()
 
     # 1. Setup isolated database schema
     test_engine = create_async_engine(
@@ -667,8 +891,10 @@ async def run_stage8_websocket_tests():
         await ws_malformed.close()
         print("[PASS] Test 22: Malformed JSON client messages handled gracefully.")
 
+        await verify_real_uvicorn_websocket_runtime(alice_id, h_alice)
+
         print("=" * 70)
-        print("ALL 22 STAGE 8.1 TEST SCENARIOS PASSED SUCCESSFULLY!")
+        print("ALL STAGE 8.1 AND REAL UVICORN WEBSOCKET TESTS PASSED SUCCESSFULLY!")
         print("=" * 70)
 
     finally:

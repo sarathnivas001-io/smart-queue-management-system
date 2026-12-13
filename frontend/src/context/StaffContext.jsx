@@ -52,6 +52,10 @@ export function StaffProvider({ children }) {
   const activeSessionIdRef = useRef(null);
   const sessionRequestIdRef = useRef(0);
   const seenEventKeysRef = useRef(new Set());
+  const refreshQueueAndSessionRef = useRef(null);
+  const reconnectRefreshStateRef = useRef({ inFlight: false, pending: false });
+  const authTokenRef = useRef(token);
+  authTokenRef.current = token;
 
   // Keep refs synchronized
   useEffect(() => {
@@ -149,6 +153,7 @@ export function StaffProvider({ children }) {
     }
 
     const currentReqId = ++sessionRequestIdRef.current;
+    const requestToken = token;
     const targetCanteenId = selectedCanteenId;
     const targetCounterId = selectedCounterId;
 
@@ -161,6 +166,7 @@ export function StaffProvider({ children }) {
 
       // Guard: Discard stale response if counter/canteen switched while in flight
       if (currentReqId !== sessionRequestIdRef.current) return;
+      if (authTokenRef.current !== requestToken) return;
       if (String(selectedCounterIdRef.current) !== String(targetCounterId)) return;
       if (String(selectedCanteenIdRef.current) !== String(targetCanteenId)) return;
 
@@ -176,6 +182,8 @@ export function StaffProvider({ children }) {
       }
     }
   }, [token, selectedCanteenId, selectedCounterId]);
+
+  refreshQueueAndSessionRef.current = refreshQueueAndSession;
 
   useEffect(() => {
     if (selectedCanteenId && selectedCounterId) {
@@ -305,6 +313,32 @@ export function StaffProvider({ children }) {
         if (isSubscribed) {
           setWsStatus(status);
         }
+      },
+      onConnected: ({ reconnected } = {}) => {
+        if (!isSubscribed || !reconnected) return;
+        const state = reconnectRefreshStateRef.current;
+        if (state.inFlight) {
+          state.pending = true;
+          return;
+        }
+
+        state.inFlight = true;
+        void (async () => {
+          try {
+            do {
+              state.pending = false;
+              if (!isSubscribed) break;
+              await refreshQueueAndSessionRef.current?.();
+            } while (state.pending && isSubscribed);
+          } catch (err) {
+            if (isSubscribed && err?.name !== 'AbortError') {
+              console.warn('[StaffContext] Reconnect reconciliation failed:', err?.message || err);
+            }
+          } finally {
+            state.inFlight = false;
+            state.pending = false;
+          }
+        })();
       },
       onError: (err) => {
         console.warn('[StaffContext WS Error]:', err?.message || err);

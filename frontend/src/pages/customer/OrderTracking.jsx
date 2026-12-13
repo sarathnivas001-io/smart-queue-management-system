@@ -20,7 +20,7 @@
  * - Honest fallback to Session #<id> when historical counter context is inactive or closed.
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { orderService } from '../../services/orderService.js';
@@ -53,6 +53,9 @@ export default function OrderTracking() {
   const [isLoading, setIsLoading] = useState(!order);
   const [errorMessage, setErrorMessage] = useState(null);
   const [isNotFound, setIsNotFound] = useState(false);
+  const orderRequestIdRef = useRef(0);
+  const trackingRequestIdRef = useRef(0);
+  const trackingControllerRef = useRef(null);
 
   // Cancellation modal state
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -62,29 +65,35 @@ export default function OrderTracking() {
 
   // 1. Fetch authoritative order details from backend
   const fetchOrder = useCallback(
-    async (signal) => {
-      setIsLoading(true);
-      setErrorMessage(null);
-      setIsNotFound(false);
+    async (signal, { silent = false } = {}) => {
+      const requestId = ++orderRequestIdRef.current;
+      if (!silent) {
+        setIsLoading(true);
+        setErrorMessage(null);
+        setIsNotFound(false);
+      }
 
       try {
         const fetchedOrder = await orderService.getOrderDetails(orderId, {
           token,
           signal,
         });
+        if (signal?.aborted || requestId !== orderRequestIdRef.current) return null;
         setOrder(fetchedOrder);
         return fetchedOrder;
       } catch (err) {
-        if (err.name === 'AbortError') return null;
-        if (err.status === 404) {
-          setIsNotFound(true);
-          setErrorMessage('Order not found or access denied.');
-        } else {
-          setErrorMessage(err.message || 'Unable to retrieve order details.');
+        if (err.name === 'AbortError' || requestId !== orderRequestIdRef.current) return null;
+        if (!silent) {
+          if (err.status === 404) {
+            setIsNotFound(true);
+            setErrorMessage('Order not found or access denied.');
+          } else {
+            setErrorMessage(err.message || 'Unable to retrieve order details.');
+          }
         }
         return null;
       } finally {
-        setIsLoading(false);
+        if (!silent && requestId === orderRequestIdRef.current) setIsLoading(false);
       }
     },
     [orderId, token]
@@ -92,11 +101,12 @@ export default function OrderTracking() {
 
   // 2. Resolve counter & canteen details and fetch queue metrics (Task 5: Historical Context Audit)
   const resolveQueueData = useCallback(
-    async (orderData, signal) => {
+    async (orderData, signal, isCurrent = () => true) => {
       if (!orderData) return;
 
       // If the order has reached a terminal state, live queue polling is not required
       if (orderData.status === 'COMPLETED' || orderData.status === 'CANCELLED') {
+        if (!signal?.aborted && isCurrent()) setQueueStatus(null);
         return;
       }
 
@@ -107,6 +117,7 @@ export default function OrderTracking() {
             token,
             signal,
           });
+          if (signal?.aborted || !isCurrent()) return;
           setQueueStatus(q);
           return;
         }
@@ -117,6 +128,7 @@ export default function OrderTracking() {
             canteenService.listCanteens({ token, page, size, signal: requestSignal }),
           { pageSize: 100, signal }
         );
+        if (signal?.aborted || !isCurrent()) return;
         const canteensList = canteensResult.items || [];
         const counterResults = await asyncPoolSettled(5, canteensList, async (c) => {
           const countersResult = await fetchAllPages(
@@ -129,6 +141,7 @@ export default function OrderTracking() {
         const scopedCounters = counterResults
           .filter((result) => result.status === 'fulfilled')
           .flatMap((result) => result.value);
+        if (signal?.aborted || !isCurrent()) return;
 
         // Check small batches so a match can stop further requests. A paginated
         // ACTIVE-session list returns an empty 200 page when a counter is idle,
@@ -151,6 +164,7 @@ export default function OrderTracking() {
           )?.value;
 
           if (matchingContext) {
+            if (signal?.aborted || !isCurrent()) return;
             setCanteen(matchingContext.canteen);
             setCounter(matchingContext.counter);
             const q = await canteenService.getQueueStatus(
@@ -158,6 +172,7 @@ export default function OrderTracking() {
               matchingContext.counter.id,
               { token, signal }
             );
+            if (signal?.aborted || !isCurrent()) return;
             setQueueStatus(q);
             return;
           }
@@ -171,22 +186,38 @@ export default function OrderTracking() {
     [canteen?.id, counter?.id, token]
   );
 
+  const reconcileTracking = useCallback(async (signal, { silent = false } = {}) => {
+    const requestId = ++trackingRequestIdRef.current;
+    const isCurrent = () => requestId === trackingRequestIdRef.current;
+    const loaded = await fetchOrder(signal, { silent });
+    if (!loaded || signal?.aborted || !isCurrent()) return;
+    await resolveQueueData(loaded, signal, isCurrent);
+  }, [fetchOrder, resolveQueueData]);
+
   useEffect(() => {
     const abortController = new AbortController();
-
-    async function init() {
-      const loaded = await fetchOrder(abortController.signal);
-      if (loaded) {
-        await resolveQueueData(loaded, abortController.signal);
-      }
-    }
-
-    init();
+    trackingControllerRef.current = abortController;
+    reconcileTracking(abortController.signal);
 
     return () => {
       abortController.abort();
+      trackingRequestIdRef.current++;
+      orderRequestIdRef.current++;
     };
-  }, [fetchOrder, resolveQueueData]);
+  }, [reconcileTracking]);
+
+  useEffect(() => () => {
+    trackingControllerRef.current?.abort();
+    trackingRequestIdRef.current++;
+    orderRequestIdRef.current++;
+  }, []);
+
+  const reconcileAfterReconnect = useCallback(() => {
+    trackingControllerRef.current?.abort();
+    const controller = new AbortController();
+    trackingControllerRef.current = controller;
+    return reconcileTracking(controller.signal, { silent: true });
+  }, [reconcileTracking]);
 
   // 3. Real-time WebSocket event handler
   const handleWebSocketEvent = useCallback(
@@ -229,6 +260,7 @@ export default function OrderTracking() {
   const { connectionStatus } = useOrderUpdates({
     token,
     onEvent: handleWebSocketEvent,
+    onReconnect: reconcileAfterReconnect,
     enabled: Boolean(token),
   });
 
@@ -381,7 +413,7 @@ export default function OrderTracking() {
             type="button"
             className="btn btn-outline btn-sm"
             onClick={() => {
-              fetchOrder().then((o) => o && resolveQueueData(o));
+              reconcileTracking();
             }}
             disabled={isLoading}
           >
@@ -421,7 +453,7 @@ export default function OrderTracking() {
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            onClick={() => fetchOrder()}
+            onClick={() => reconcileTracking()}
           >
             Retry Loading
           </button>
